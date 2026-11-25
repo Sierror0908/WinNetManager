@@ -1,0 +1,18 @@
+# Build outputs
+/target/
+**/*.rs.bk
+
+# Runtime / temporary files
+*.tmp
+*.log
+*.WebView2/
+EBWebView/
+
+# Editor / OS clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Keep extracted WinDivert binaries needed for build, ignore raw archive
+vendor/*.zip

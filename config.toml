@@ -1,0 +1,66 @@
+# TunBridge 配置文件（Windows 通用进程 TUN 安全旁路管理器）
+# 修改后可在界面「分流规则」点击「重载配置」，无需重启程序
+
+# 本地透明转发端口（请确保未被其他程序占用，需 >= 1024）
+relay_tcp_port = 34120
+
+# 指定物理网卡名称或索引（留空 = 自动选择最优物理网卡，自动排除 Meta/Mihomo/Wintun/Hyper-V/WSL）
+outbound_interface = ""
+
+# 拦截范围：
+#   "tun_only"       -> 安全模式（强烈推荐）：仅接管流向代理 TUN 虚拟网卡的流量，物理网卡与代理内核流量完全不经 WinDivert
+#   "all_interfaces" -> 全网卡模式：接管全部网卡的公网出站流量（仅在未开 TUN 但需要按进程阻断时使用）
+intercept_scope = "tun_only"
+
+# 界面主题："system" (跟随系统) | "dark" (深色) | "light" (浅色)
+theme = "system"
+
+# Fake-IP 智能直连（实验性）：开启后，命中 bypass_tun 的进程若连向 198.18.0.0/15 Fake-IP (HTTP/TLS)，
+# 将自动嗅探 Host/SNI 并通过下方直连 DNS 经物理网卡解析真实 IP 直出（适合网盘、QQ、游戏等走域名的软件）
+bypass_fake_ip = false
+direct_dns = "223.5.5.5"
+
+# 启动软件（管理员权限下）自动开启旁路
+auto_start = true
+
+# 闲置连接超时回收（秒）
+idle_tcp_timeout_secs = 180
+idle_udp_timeout_secs = 60
+
+# 规则表（按从上到下顺序匹配，第一条命中即生效；未命中任何规则时默认 pass 走系统原路由/TUN）
+# process 支持：
+#   - 单个进程名："weixin.exe"
+#   - 逗号多进程："qq.exe, tim.exe"
+#   - 任意位置通配符："*wechat*"
+#   - 按安装目录路径匹配（包含 / 或 \）："D:/Games/*"（适合游戏或多子进程软件）
+# action 可选：
+#   "bypass_tun" -> 强制绑定物理网卡直连，彻底绕过代理 TUN 虚拟网卡
+#   "pass"       -> 不做拦截，继续走原系统路由（即代理 TUN）
+#   "block"      -> 直接阻断该连接（TCP 会快速回 RST）
+
+[[rules]]
+name = "微信主进程绕过 TUN 直连"
+process = "weixin.exe, wechat.exe"
+protocol = "any"
+cidr = "0.0.0.0/0"
+ports = "any"
+action = "bypass_tun"
+enabled = true
+
+[[rules]]
+name = "微信 OCR 与工具子进程直连"
+process = "wechatocr.exe"
+protocol = "any"
+cidr = "0.0.0.0/0"
+ports = "any"
+action = "bypass_tun"
+enabled = true
+
+[[rules]]
+name = "微信小程序与内置浏览器保持原代理"
+process = "wechatappex.exe"
+protocol = "any"
+cidr = "0.0.0.0/0"
+ports = "any"
+action = "pass"
+enabled = true

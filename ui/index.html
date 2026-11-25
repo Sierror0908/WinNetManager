@@ -1,0 +1,1871 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="bridge-token" content="__BRIDGE_TOKEN__" />
+<title>TunBridge - Windows 通用进程 TUN 旁路</title>
+<style>
+  :root, [data-theme="dark"] {
+    --bg-base: #080a0f;
+    --bg-ambient-1: rgba(16, 185, 129, 0.08);
+    --bg-ambient-2: rgba(59, 130, 246, 0.07);
+    --bg-sidebar: linear-gradient(180deg, rgba(12, 15, 23, 0.96) 0%, rgba(9, 11, 17, 0.98) 100%);
+    --bg-topbar: rgba(9, 11, 16, 0.68);
+    --bg-card: linear-gradient(180deg, rgba(21, 26, 38, 0.78) 0%, rgba(14, 18, 27, 0.72) 100%);
+    --bg-card-inner: rgba(10, 13, 21, 0.62);
+    --bg-input: rgba(10, 13, 20, 0.8);
+    --bg-option: #10141f;
+    --bg-segmented: rgba(8, 10, 15, 0.85);
+    --bg-table-head: rgba(15, 19, 29, 0.95);
+    --bg-table-wrap: rgba(10, 13, 20, 0.52);
+    --bg-row-hover: rgba(255, 255, 255, 0.035);
+    --bg-code: rgba(7, 9, 14, 0.88);
+    --bg-modal: #121622;
+    --bg-toast: rgba(17, 22, 34, 0.96);
+    --bg-ghost: rgba(255, 255, 255, 0.035);
+    --bg-ghost-hover: rgba(255, 255, 255, 0.085);
+    --bg-nav-hover: rgba(255, 255, 255, 0.045);
+    --bg-nav-active: linear-gradient(90deg, rgba(59, 130, 246, 0.16), rgba(59, 130, 246, 0.05));
+    --bg-switch-off: rgba(255, 255, 255, 0.16);
+    --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 8px 24px rgba(0, 0, 0, 0.24);
+    --border-subtle: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --border-row: rgba(255, 255, 255, 0.04);
+    --text-primary: #eef2f8;
+    --text-secondary: #98a2b3;
+    --text-muted: #667085;
+    --text-code: #93c5fd;
+    --text-log-info: #cbd5e1;
+    --text-log-warn: #fbbf24;
+    --text-log-err: #f87171;
+    --chart-grid: rgba(255, 255, 255, 0.055);
+    --scroll-thumb: rgba(255, 255, 255, 0.14);
+    --scroll-hover: rgba(255, 255, 255, 0.24);
+    --green: #10b981;
+    --green-text: #34d399;
+    --green-soft: rgba(16, 185, 129, 0.14);
+    --green-border: rgba(16, 185, 129, 0.34);
+    --blue: #3b82f6;
+    --blue-text: #60a5fa;
+    --blue-soft: rgba(59, 130, 246, 0.14);
+    --blue-border: rgba(59, 130, 246, 0.34);
+    --amber: #f59e0b;
+    --amber-text: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --amber-border: rgba(245, 158, 11, 0.34);
+    --red: #ef4444;
+    --red-text: #f87171;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --red-border: rgba(239, 68, 68, 0.34);
+    --radius-lg: 14px;
+    --radius-md: 10px;
+    --radius-sm: 7px;
+    --font-sans: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "Cascadia Mono", "JetBrains Mono", "Consolas", monospace;
+    color-scheme: dark;
+  }
+
+  [data-theme="light"] {
+    --bg-base: #f4f6fa;
+    --bg-ambient-1: rgba(16, 185, 129, 0.08);
+    --bg-ambient-2: rgba(59, 130, 246, 0.07);
+    --bg-sidebar: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 250, 253, 0.96) 100%);
+    --bg-topbar: rgba(244, 246, 250, 0.78);
+    --bg-card: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(252, 253, 255, 0.88) 100%);
+    --bg-card-inner: rgba(244, 246, 251, 0.78);
+    --bg-input: #ffffff;
+    --bg-option: #ffffff;
+    --bg-segmented: rgba(226, 232, 240, 0.72);
+    --bg-table-head: rgba(241, 245, 249, 0.96);
+    --bg-table-wrap: rgba(255, 255, 255, 0.75);
+    --bg-row-hover: rgba(15, 23, 42, 0.03);
+    --bg-code: #f8fafc;
+    --bg-modal: #ffffff;
+    --bg-toast: rgba(255, 255, 255, 0.96);
+    --bg-ghost: rgba(15, 23, 42, 0.035);
+    --bg-ghost-hover: rgba(15, 23, 42, 0.075);
+    --bg-nav-hover: rgba(15, 23, 42, 0.045);
+    --bg-nav-active: linear-gradient(90deg, rgba(37, 99, 235, 0.12), rgba(37, 99, 235, 0.04));
+    --bg-switch-off: rgba(15, 23, 42, 0.18);
+    --card-shadow: 0 2px 12px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --border-row: rgba(15, 23, 42, 0.055);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --text-code: #1d4ed8;
+    --text-log-info: #1e293b;
+    --text-log-warn: #b45309;
+    --text-log-err: #dc2626;
+    --chart-grid: rgba(15, 23, 42, 0.07);
+    --scroll-thumb: rgba(15, 23, 42, 0.16);
+    --scroll-hover: rgba(15, 23, 42, 0.28);
+    --green: #059669;
+    --green-text: #047857;
+    --green-soft: rgba(5, 150, 105, 0.11);
+    --green-border: rgba(5, 150, 105, 0.3);
+    --blue: #2563eb;
+    --blue-text: #1d4ed8;
+    --blue-soft: rgba(37, 99, 235, 0.11);
+    --blue-border: rgba(37, 99, 235, 0.28);
+    --amber: #d97706;
+    --amber-text: #b45309;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --amber-border: rgba(217, 119, 6, 0.3);
+    --red: #dc2626;
+    --red-text: #b91c1c;
+    --red-soft: rgba(220, 38, 38, 0.1);
+    --red-border: rgba(220, 38, 38, 0.28);
+    color-scheme: light;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg-base); color: var(--text-primary);
+    font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; user-select: none;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 55% 42% at 22% -5%, var(--bg-ambient-1), transparent 65%),
+      radial-gradient(ellipse 50% 40% at 88% 4%, var(--bg-ambient-2), transparent 65%);
+  }
+
+  .app-shell { position: relative; z-index: 1; display: flex; width: 100%; height: 100%; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 234px; flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; padding: 18px 14px 14px; gap: 13px;
+  }
+
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--green-soft), var(--blue-soft));
+    border: 1px solid var(--green-border);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .brand-text { display: flex; flex-direction: column; min-width: 0; }
+  .brand-name {
+    font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .brand-ver {
+    font-size: 10px; font-weight: 600; color: var(--text-secondary);
+    background: var(--bg-ghost); border: 1px solid var(--border-subtle);
+    padding: 0 5px; border-radius: 99px;
+  }
+  .brand-sub { font-size: 11px; color: var(--text-muted); }
+
+  /* Engine Power Card */
+  .power-card {
+    background: var(--bg-card); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); padding: 12px; box-shadow: var(--card-shadow);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .power-status-row { display: flex; align-items: center; gap: 8px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; position: relative; }
+  .status-dot.running { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .status-dot.running::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%;
+    border: 1.5px solid var(--green); animation: pulseRing 2s ease-out infinite;
+  }
+  .status-dot.standby { background: var(--blue); box-shadow: 0 0 10px var(--blue); }
+  .status-dot.stopped { background: var(--amber); }
+  .status-dot.error { background: var(--red); box-shadow: 0 0 10px var(--red); }
+  @keyframes pulseRing {
+    0% { transform: scale(0.9); opacity: 0.85; }
+    100% { transform: scale(2.1); opacity: 0; }
+  }
+  .power-label { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .power-btn {
+    width: 100%; height: 34px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); font-family: inherit;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    transition: all 0.16s ease; color: #fff;
+  }
+  .power-btn.start {
+    background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow: 0 2px 10px rgba(16, 185, 129, 0.22);
+  }
+  .power-btn.start:hover { filter: brightness(1.07); transform: translateY(-0.5px); }
+  .power-btn.stop { background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber-text); }
+  .power-btn.stop:hover { filter: brightness(1.06); }
+  .power-btn.admin {
+    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+    border-color: rgba(37, 99, 235, 0.5);
+  }
+  .power-btn.admin:hover { filter: brightness(1.08); }
+
+  /* Nav */
+  .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+    border-radius: var(--radius-md); color: var(--text-secondary);
+    cursor: pointer; font-size: 13px; font-weight: 500;
+    border: 1px solid transparent; transition: all 0.14s ease;
+    background: transparent; width: 100%; text-align: left; font-family: inherit;
+  }
+  .nav-item:hover { color: var(--text-primary); background: var(--bg-nav-hover); }
+  .nav-item.active {
+    color: var(--text-primary); background: var(--bg-nav-active);
+    border-color: var(--blue-border); font-weight: 600;
+  }
+  .nav-item svg { width: 16px; height: 16px; opacity: 0.85; flex-shrink: 0; }
+  .nav-item.active svg { color: var(--blue-text); opacity: 1; }
+  .nav-badge {
+    margin-left: auto; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    padding: 1px 6px; border-radius: 99px;
+    background: var(--bg-ghost); color: var(--text-secondary);
+  }
+  .nav-badge.alert { background: var(--red-soft); color: var(--red-text); }
+
+  /* Theme Switcher in Sidebar */
+  .theme-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+    padding: 3px; border-radius: var(--radius-sm);
+    background: var(--bg-segmented); border: 1px solid var(--border-subtle);
+  }
+  .theme-btn {
+    border: none; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 11px; font-weight: 500; padding: 5px 4px;
+    border-radius: 5px; cursor: pointer; display: inline-flex;
+    align-items: center; justify-content: center; gap: 4px; transition: all 0.14s ease;
+  }
+  .theme-btn:hover { color: var(--text-primary); }
+  .theme-btn.active {
+    background: var(--bg-input); color: var(--text-primary); font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
+
+  .sidebar-footer {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    padding-top: 8px; border-top: 1px solid var(--border-subtle);
+  }
+
+  /* Buttons */
+  .ghost-btn {
+    height: 31px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
+    background: var(--bg-ghost); color: var(--text-secondary);
+    font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 0 10px; transition: all 0.14s ease; white-space: nowrap;
+  }
+  .ghost-btn:hover { background: var(--bg-ghost-hover); color: var(--text-primary); border-color: var(--border-strong); }
+  .ghost-btn.danger:hover { background: var(--red-soft); color: var(--red-text); border-color: var(--red-border); }
+  .ghost-btn.emerald { background: var(--green-soft); color: var(--green-text); border-color: var(--green-border); }
+  .ghost-btn.emerald:hover { filter: brightness(1.07); }
+  .ghost-btn.sm { height: 26px; padding: 0 8px; font-size: 11.5px; }
+
+  .primary-btn {
+    height: 32px; border-radius: var(--radius-sm); border: 1px solid rgba(37, 99, 235, 0.45);
+    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%); color: #fff;
+    font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 13px; transition: all 0.14s ease;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.22); white-space: nowrap;
+  }
+  .primary-btn:hover { filter: brightness(1.08); }
+
+  /* Main Stage */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    height: 58px; flex-shrink: 0; padding: 0 24px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    background: var(--bg-topbar); backdrop-filter: blur(12px);
+  }
+  .page-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  .page-title { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; }
+  .page-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .route-chip {
+    display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px;
+    border-radius: 99px; background: var(--bg-ghost); border: 1px solid var(--border-subtle);
+    font-size: 12px; color: var(--text-secondary);
+  }
+  .route-chip b { color: var(--text-primary); font-weight: 600; }
+
+  .content { flex: 1; overflow-y: auto; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+  .view { display: none; flex-direction: column; gap: 16px; animation: fadeIn 0.16s ease; }
+  .view.active { display: flex; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Banners */
+  .banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 11px 15px; border-radius: var(--radius-md); font-size: 12.5px;
+  }
+  .banner.warn { background: var(--amber-soft); border: 1px solid var(--amber-border); color: var(--amber-text); }
+  .banner.err { background: var(--red-soft); border: 1px solid var(--red-border); color: var(--red-text); }
+  .banner.info { background: var(--blue-soft); border: 1px solid var(--blue-border); color: var(--blue-text); }
+  .banner.hidden { display: none; }
+
+  /* Glass Card */
+  .card {
+    background: var(--bg-card); backdrop-filter: blur(18px);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+    padding: 16px 18px; box-shadow: var(--card-shadow);
+  }
+  .card-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .card-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+  .card-sub { font-size: 11.5px; color: var(--text-muted); }
+
+  /* Route Topology */
+  .topology-grid { display: grid; grid-template-columns: 1.1fr 44px 1.2fr 44px 1.25fr; align-items: center; }
+  .topo-node {
+    background: var(--bg-card-inner); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 7px; min-width: 0;
+  }
+  .topo-node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .topo-label { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--text-muted); }
+  .topo-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topo-connector { display: flex; align-items: center; justify-content: center; height: 24px; }
+  .flow-line { stroke: rgba(148, 163, 184, 0.35); stroke-width: 2; fill: none; }
+  .flow-line.active { stroke: var(--green); stroke-dasharray: 5 4; animation: dashFlow 0.9s linear infinite; }
+  @keyframes dashFlow { to { stroke-dashoffset: -18; } }
+
+  /* KPI Grid */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .kpi-card {
+    background: var(--bg-card); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); padding: 14px 16px; box-shadow: var(--card-shadow);
+    display: flex; flex-direction: column; gap: 6px; transition: border-color 0.16s ease, transform 0.16s ease;
+  }
+  .kpi-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .kpi-label { font-size: 11.5px; color: var(--text-secondary); display: flex; align-items: center; justify-content: space-between; }
+  .kpi-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+  .kpi-sub { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .split-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  .chart-wrap { width: 100%; height: 156px; position: relative; }
+  .chart-legend { display: flex; align-items: center; gap: 14px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); }
+  .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+
+  .telemetry-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 10px 16px;
+    border-radius: var(--radius-md); background: var(--bg-card);
+    border: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-secondary);
+  }
+  .telemetry-item { display: inline-flex; align-items: center; gap: 6px; }
+  .telemetry-item strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: 600; }
+
+  /* Presets Grid */
+  .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .preset-card {
+    background: var(--bg-card-inner); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); padding: 11px 13px;
+    display: flex; flex-direction: column; gap: 6px; transition: all 0.14s ease;
+  }
+  .preset-card:hover { border-color: var(--blue-border); background: var(--blue-soft); }
+  .preset-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .preset-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+  .preset-desc { font-size: 11px; color: var(--text-muted); line-height: 1.4; }
+
+  /* Inputs / Selects / Segmented */
+  .select, .input {
+    height: 31px; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);
+    background: var(--bg-input); color: var(--text-primary); font-family: inherit;
+    font-size: 12.5px; padding: 0 10px; outline: none; transition: border-color 0.14s ease;
+  }
+  .select:focus, .input:focus { border-color: var(--blue); }
+  .select option { background: var(--bg-option); color: var(--text-primary); }
+
+  .segmented {
+    display: inline-flex; padding: 2px; border-radius: var(--radius-sm);
+    background: var(--bg-segmented); border: 1px solid var(--border-subtle); gap: 2px;
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 11.5px; font-weight: 500; padding: 4px 10px;
+    border-radius: 5px; cursor: pointer; transition: all 0.14s ease;
+  }
+  .seg-btn:hover { color: var(--text-primary); }
+  .seg-btn.active { background: var(--blue-soft); color: var(--blue-text); font-weight: 600; }
+
+  /* Pills */
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+    border-radius: 99px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .pill.green { background: var(--green-soft); color: var(--green-text); border: 1px solid var(--green-border); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue-text); border: 1px solid var(--blue-border); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber-text); border: 1px solid var(--amber-border); }
+  .pill.red { background: var(--red-soft); color: var(--red-text); border: 1px solid var(--red-border); }
+  .pill.muted { background: var(--bg-ghost); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+  /* Tables */
+  .table-wrap { width: 100%; overflow-x: auto; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-table-wrap); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    text-align: left; padding: 9px 12px; font-size: 11px; font-weight: 600;
+    color: var(--text-muted); background: var(--bg-table-head);
+    border-bottom: 1px solid var(--border-subtle); white-space: nowrap; position: sticky; top: 0; z-index: 2;
+  }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border-row); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--bg-row-hover); }
+  tr.disabled-row td { opacity: 0.48; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .empty-state { padding: 34px 20px; text-align: center; color: var(--text-muted); font-size: 12.5px; }
+
+  .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Adapter Grid */
+  .adapter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .adapter-card {
+    background: var(--bg-card-inner); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 6px; transition: all 0.14s ease;
+  }
+  .adapter-card.selectable { cursor: pointer; }
+  .adapter-card.selectable:hover { border-color: var(--green-border); background: var(--green-soft); }
+  .adapter-card.selected { border-color: var(--green-border); background: var(--green-soft); }
+  .adapter-card.tun { border-color: var(--blue-border); background: var(--blue-soft); }
+
+  /* Settings */
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+
+  /* Switch */
+  .switch-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 13px; border-radius: var(--radius-sm);
+    background: var(--bg-card-inner); border: 1px solid var(--border-subtle);
+  }
+  .switch { position: relative; width: 34px; height: 19px; cursor: pointer; flex-shrink: 0; display: inline-block; }
+  .switch input { display: none; }
+  .switch-track { position: absolute; inset: 0; border-radius: 99px; background: var(--bg-switch-off); transition: background 0.18s ease; }
+  .switch-track::after {
+    content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transition: transform 0.18s ease;
+  }
+  .switch input:checked + .switch-track { background: var(--green); }
+  .switch input:checked + .switch-track::after { transform: translateX(15px); }
+
+  /* Code & Logs */
+  .code-box {
+    font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; color: var(--text-code);
+    background: var(--bg-code); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm); padding: 11px 13px; word-break: break-all; user-select: text;
+  }
+  .log-box {
+    flex: 1; min-height: 360px; max-height: calc(100vh - 205px); overflow-y: auto;
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.65;
+    background: var(--bg-code); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); padding: 12px 14px; user-select: text;
+  }
+  .log-line { white-space: pre-wrap; word-break: break-word; }
+  .log-line.err { color: var(--text-log-err); }
+  .log-line.warn { color: var(--text-log-warn); }
+  .log-line.info { color: var(--text-log-info); }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(4, 6, 10, 0.56); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 510px; max-width: calc(100vw - 32px); background: var(--bg-modal);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 14px;
+  }
+
+  .icon-btn {
+    width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border-subtle);
+    background: var(--bg-ghost); color: var(--text-secondary);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all 0.12s ease;
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--bg-ghost-hover); color: var(--text-primary); }
+  .icon-btn.danger:hover:not(:disabled) { background: var(--red-soft); color: var(--red-text); border-color: var(--red-border); }
+  .icon-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .toast {
+    position: fixed; right: 22px; bottom: 20px; z-index: 200;
+    padding: 10px 15px; border-radius: var(--radius-md);
+    background: var(--bg-toast); backdrop-filter: blur(14px);
+    border: 1px solid var(--border-strong); color: var(--text-primary);
+    font-size: 12.5px; font-weight: 500; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    transform: translateY(16px); opacity: 0; pointer-events: none;
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    display: inline-flex; align-items: center; gap: 10px;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+  .toast.ok { border-color: var(--green-border); }
+  .toast.err { border-color: var(--red-border); color: var(--red-text); }
+  .toast-undo {
+    border: 1px solid var(--blue-border); background: var(--blue-soft); color: var(--blue-text);
+    border-radius: 5px; padding: 2px 8px; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+  }
+  .toast-undo:hover { filter: brightness(1.1); }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">TunBridge <span class="brand-ver">v0.2</span></div>
+        <div class="brand-sub">通用进程 TUN 安全旁路</div>
+      </div>
+    </div>
+
+    <div class="power-card">
+      <div class="power-status-row">
+        <span id="sidebarDot" class="status-dot stopped"></span>
+        <span id="sidebarStatus" class="power-label">正在加载...</span>
+      </div>
+      <button id="powerBtn" class="power-btn start" onclick="handlePowerClick()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        <span id="powerBtnText">启动旁路</span>
+      </button>
+    </div>
+
+    <nav class="nav-list">
+      <button class="nav-item active" data-tab="overview" onclick="switchTab('overview')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        总览仪表盘
+      </button>
+      <button class="nav-item" data-tab="processes" onclick="switchTab('processes')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+        进程发现
+      </button>
+      <button class="nav-item" data-tab="rules" onclick="switchTab('rules')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        分流规则
+        <span id="navRulesBadge" class="nav-badge">0</span>
+      </button>
+      <button class="nav-item" data-tab="connections" onclick="switchTab('connections')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        连接监控
+        <span id="navActiveBadge" class="nav-badge">0</span>
+      </button>
+      <button class="nav-item" data-tab="network" onclick="switchTab('network')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        网卡与设置
+      </button>
+      <button class="nav-item" data-tab="logs" onclick="switchTab('logs')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        运行日志
+        <span id="navLogErrBadge" class="nav-badge alert" style="display:none">0</span>
+      </button>
+    </nav>
+
+    <!-- Theme Switcher -->
+    <div class="theme-bar" title="切换外观主题">
+      <button class="theme-btn active" data-theme-opt="system" onclick="selectTheme('system')">自动</button>
+      <button class="theme-btn" data-theme-opt="light" onclick="selectTheme('light')">浅色</button>
+      <button class="theme-btn" data-theme-opt="dark" onclick="selectTheme('dark')">深色</button>
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="ghost-btn" onclick="hideToTray()" title="隐藏到右下角托盘">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        托盘
+      </button>
+      <button class="ghost-btn danger" onclick="quitApp()" title="停止引擎并彻底退出">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        退出
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Stage -->
+  <main class="main">
+    <header class="topbar">
+      <div class="page-heading">
+        <h1 id="pageTitle" class="page-title">总览仪表盘</h1>
+        <span id="pageSub" class="page-sub">实时路由拓扑、旁路速率与托管进程健康度</span>
+      </div>
+      <div class="topbar-right">
+        <div id="topRouteChip" class="route-chip">探测网卡中...</div>
+        <button class="ghost-btn" onclick="refreshAdapters()" title="刷新系统网卡列表">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          刷新网卡
+        </button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div id="uacBanner" class="banner warn hidden">
+        <span>⚠ 当前未处于管理员权限，WinDivert 内核驱动无法加载。</span>
+        <button class="primary-btn" onclick="relaunchAdmin()">以管理员身份重启并启动</button>
+      </div>
+      <div id="errBanner" class="banner err hidden">
+        <span id="errBannerText"></span>
+      </div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="view-overview" class="view active">
+        <div id="fakeIpTip" class="banner info hidden">
+          <span>💡 检测到代理 TUN 使用 198.18.x.x (Fake-IP)。若网盘/QQ 等走域名的软件添加规则后仍显示 0 连接，可在「网卡与设置」中开启「Fake-IP 智能直连」或将域名加入代理 fake-ip-filter。</span>
+          <button class="ghost-btn sm" onclick="switchTab('network')">去设置</button>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">实时分流拓扑</div>
+            <div class="segmented">
+              <button id="scopeTunBtn" class="seg-btn active" onclick="setScope('tun_only')" title="仅拦截发往 TUN 虚拟网卡的流量，物理网卡与代理内核流量完全直放">仅 TUN 安全模式</button>
+              <button id="scopeAllBtn" class="seg-btn" onclick="setScope('all_interfaces')" title="接管全部网卡公网出站流量">全部网卡模式</button>
+            </div>
+          </div>
+          <div class="topology-grid">
+            <div class="topo-node">
+              <div class="topo-node-top">
+                <span class="topo-label">已托管旁路进程</span>
+                <span id="topoProcHealth" class="pill green">0 条规则</span>
+              </div>
+              <div id="topoProcTitle" class="topo-title">点击「进程发现」快速添加</div>
+              <div id="topoProcSub" class="mono" style="color:var(--text-secondary)">Estab 0 · CloseWait 0</div>
+            </div>
+
+            <div class="topo-connector">
+              <svg width="44" height="20" viewBox="0 0 44 20">
+                <path id="flowLine1" class="flow-line" d="M2 10 L36 10" />
+                <polygon points="34,6 42,10 34,14" fill="rgba(148,163,184,0.45)" id="flowArrow1" />
+              </svg>
+            </div>
+
+            <div class="topo-node">
+              <div class="topo-node-top">
+                <span class="topo-label">代理 TUN 识别</span>
+                <span id="topoTunPill" class="pill muted">未检测到</span>
+              </div>
+              <div id="topoTunTitle" class="topo-title">等待 TUN 上线</div>
+              <div id="topoTunSub" class="mono" style="color:var(--text-secondary)">物理网卡流量 100% 豁免</div>
+            </div>
+
+            <div class="topo-connector">
+              <svg width="44" height="20" viewBox="0 0 44 20">
+                <path id="flowLine2" class="flow-line" d="M2 10 L36 10" />
+                <polygon points="34,6 42,10 34,14" fill="rgba(148,163,184,0.45)" id="flowArrow2" />
+              </svg>
+            </div>
+
+            <div class="topo-node">
+              <div class="topo-node-top">
+                <span class="topo-label">物理直连出口</span>
+                <span class="pill green">IP_UNICAST_IF</span>
+              </div>
+              <select id="quickIfaceSelect" class="select" onchange="setQuickInterface(this.value)"></select>
+              <div id="topoPhysSub" class="mono" style="color:var(--text-secondary)">-</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">绕过 TUN 累计连接 <span class="pill green">直连</span></div>
+            <div id="kpiBypassTotal" class="kpi-val">0</div>
+            <div id="kpiBypassSplit" class="kpi-sub">TCP 0 · UDP 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">当前活跃接管 <span class="pill blue">实时</span></div>
+            <div id="kpiActive" class="kpi-val">0</div>
+            <div id="kpiBlocked" class="kpi-sub">已阻断 0 · 显式放行 0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">实时旁路速率</div>
+            <div id="kpiSpeed" class="kpi-val">0 B/s</div>
+            <div id="kpiBytesTotal" class="kpi-sub">累计 ↑ 0 B · ↓ 0 B</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">托管进程 Socket 汇总</div>
+            <div id="kpiManagedSock" class="kpi-val">0 / 0</div>
+            <div class="kpi-sub">Established / CloseWait</div>
+          </div>
+        </div>
+
+        <div class="split-grid">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">实时旁路流量曲线（60 秒）</div>
+              <div class="chart-legend">
+                <span><i class="legend-dot" style="background:var(--green)"></i><span id="legendTx">↑ 0 B/s</span></span>
+                <span><i class="legend-dot" style="background:var(--blue)"></i><span id="legendRx">↓ 0 B/s</span></span>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <svg id="trafficChart" viewBox="0 0 540 150" preserveAspectRatio="none" style="width:100%;height:100%">
+                <defs>
+                  <linearGradient id="gradTx" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>
+                    <stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/>
+                  </linearGradient>
+                  <linearGradient id="gradRx" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.32"/>
+                    <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <line x1="0" y1="38" x2="540" y2="38" stroke="var(--chart-grid)" stroke-dasharray="3 3"/>
+                <line x1="0" y1="76" x2="540" y2="76" stroke="var(--chart-grid)" stroke-dasharray="3 3"/>
+                <line x1="0" y1="114" x2="540" y2="114" stroke="var(--chart-grid)" stroke-dasharray="3 3"/>
+                <path id="areaRx" fill="url(#gradRx)" d=""/>
+                <path id="lineRx" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" d=""/>
+                <path id="areaTx" fill="url(#gradTx)" d=""/>
+                <path id="lineTx" fill="none" stroke="var(--green)" stroke-width="2" stroke-linejoin="round" d=""/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">已配置进程 Socket 状态</div>
+              <button class="ghost-btn sm" onclick="switchTab('processes')">+ 发现更多进程</button>
+            </div>
+            <div class="table-wrap" style="max-height:170px;overflow-y:auto">
+              <table>
+                <thead><tr><th>进程</th><th>Estab</th><th>CloseWait</th><th>其他</th></tr></thead>
+                <tbody id="sockTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="telemetry-bar">
+          <span class="telemetry-item">WinDivert 接管包: <strong id="telDiverted">0</strong></span>
+          <span class="telemetry-item">安全直放: <strong id="telPass">0</strong></span>
+          <span class="telemetry-item">透明重定向: <strong id="telRedir">0</strong></span>
+          <span class="telemetry-item">校验和自动修复: <strong id="telCsum">0</strong></span>
+          <span class="telemetry-item" style="margin-left:auto">发包错误: <strong id="telErr" style="color:var(--green)">0</strong></span>
+        </div>
+      </section>
+
+      <!-- TAB 2: PROCESS DISCOVERY -->
+      <section id="view-processes" class="view">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <div class="segmented">
+              <button id="procFilterNet" class="seg-btn active" onclick="setProcNetOnly(true)">仅联网进程</button>
+              <button id="procFilterAll" class="seg-btn" onclick="setProcNetOnly(false)">全部运行进程</button>
+            </div>
+            <input id="procSearch" class="input" style="width:260px" placeholder="搜索进程名或安装路径（如 qq、steam、games）..." oninput="renderProcesses()" />
+          </div>
+          <button class="ghost-btn" onclick="fetchProcesses(true)">刷新运行进程</button>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="table-wrap" style="border:none;border-radius:0;max-height:calc(100vh - 185px);overflow-y:auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>进程与安装路径</th>
+                  <th style="width:155px">当前联网状态</th>
+                  <th style="width:110px">匹配策略</th>
+                  <th style="width:265px">快捷操作</th>
+                </tr>
+              </thead>
+              <tbody id="procTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: RULES + PRESETS -->
+      <section id="view-rules" class="view">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">一键场景预设模板</div>
+              <div class="card-sub">点击即可快速导入常用软件的 TUN 旁路规则（自动去重，不覆盖已有规则）</div>
+            </div>
+          </div>
+          <div id="presetGrid" class="preset-grid"></div>
+        </div>
+
+        <div class="toolbar">
+          <span class="card-sub">从上到下优先匹配 · 支持逗号多进程（a.exe, b.exe）、通配符（*game*）及目录路径（D:\Games\*）</span>
+          <div class="toolbar-group">
+            <button class="ghost-btn" onclick="reloadConfig()">重载配置</button>
+            <button class="ghost-btn" onclick="openConfig()">打开 config.toml</button>
+            <button class="primary-btn" onclick="openRuleModal(null)">+ 新增置顶规则</button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="table-wrap" style="border:none;border-radius:0">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:52px">启用</th>
+                  <th style="width:74px">顺序</th>
+                  <th>规则名称</th>
+                  <th>进程 / 路径匹配</th>
+                  <th style="width:62px">协议</th>
+                  <th>目标 CIDR</th>
+                  <th>端口</th>
+                  <th style="width:175px">执行动作</th>
+                  <th style="width:74px">操作</th>
+                </tr>
+              </thead>
+              <tbody id="rulesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: CONNECTIONS -->
+      <section id="view-connections" class="view">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <div class="segmented">
+              <button id="connTabActive" class="seg-btn active" onclick="setConnSubTab('active')">活跃接管 (<span id="connActiveCnt">0</span>)</button>
+              <button id="connTabClosed" class="seg-btn" onclick="setConnSubTab('closed')">历史 / 拦截 (<span id="connClosedCnt">0</span>)</button>
+            </div>
+            <input id="connSearch" class="input" style="width:260px" placeholder="按进程 / IP / 端口 / 状态搜索..." oninput="renderConnections()" />
+          </div>
+          <button class="ghost-btn" onclick="resetStats()">清空统计与历史</button>
+        </div>
+
+        <div class="card" style="padding:0;overflow:hidden">
+          <div class="table-wrap" style="border:none;border-radius:0;max-height:calc(100vh - 185px);overflow-y:auto">
+            <table>
+              <thead id="connTableHead"></thead>
+              <tbody id="connTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: NETWORK & SETTINGS -->
+      <section id="view-network" class="view">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">本机活动 IPv4 网卡</div>
+              <div class="card-sub">点击任意物理网卡可直接设为直连出口；代理 TUN 网卡由安全模式自动识别并接管</div>
+            </div>
+            <button class="ghost-btn" onclick="setQuickInterface('')">恢复自动选择</button>
+          </div>
+          <div id="adapterGrid" class="adapter-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">引擎参数设置</div>
+            <div class="toolbar-group">
+              <button class="ghost-btn" onclick="resetSettingsForm()">重置</button>
+              <button class="primary-btn" onclick="saveSettings()">保存并应用</button>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <div class="field">
+              <label>拦截范围模式</label>
+              <select id="setScope" class="select" oninput="markSettingsDirty()">
+                <option value="tun_only">仅 TUN 虚拟网卡（安全推荐，物理网卡零干扰）</option>
+                <option value="all_interfaces">全部网卡（含非 TUN 环境按进程阻断）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>物理出站网卡</label>
+              <select id="setIface" class="select" oninput="markSettingsDirty()"></select>
+            </div>
+            <div class="field">
+              <label>本地透明转发端口（>= 1024）</label>
+              <input id="setPort" class="input mono" type="number" min="1024" max="65535" oninput="markSettingsDirty()" />
+            </div>
+            <div class="field">
+              <label>闲置连接超时回收（TCP / UDP 秒）</label>
+              <div style="display:flex;gap:8px">
+                <input id="setIdleTcp" class="input mono" style="flex:1" type="number" min="10" oninput="markSettingsDirty()" />
+                <input id="setIdleUdp" class="input mono" style="flex:1" type="number" min="10" oninput="markSettingsDirty()" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Fake-IP 直连解析 DNS（仅开启 Fake-IP 智能直连时使用）</label>
+              <input id="setDirectDns" class="input mono" placeholder="223.5.5.5" oninput="markSettingsDirty()" />
+            </div>
+            <div class="field">
+              <label>外观主题</label>
+              <select id="setThemeSelect" class="select" onchange="selectTheme(this.value)">
+                <option value="system">跟随 Windows 系统主题</option>
+                <option value="light">浅色磨砂（Fluent Light）</option>
+                <option value="dark">深色玻璃（Linear Dark）</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
+            <div class="switch-row">
+              <div>
+                <div style="font-weight:500;font-size:12.5px">Fake-IP 智能直连（实验性 SNI / HTTP Host 解析）</div>
+                <div class="card-sub">开启后，命中 bypass_tun 的进程连向 198.18.x.x Fake-IP (HTTP/HTTPS) 时，自动提取域名经物理网卡 DNS 直连真实 IP</div>
+              </div>
+              <label class="switch">
+                <input id="setBypassFakeIp" type="checkbox" onchange="markSettingsDirty()" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="switch-row">
+              <div>
+                <div style="font-weight:500;font-size:12.5px">启动软件时自动开启旁路</div>
+                <div class="card-sub">以管理员身份打开后自动启动（安全模式下未开 TUN 时仅静默待命）</div>
+              </div>
+              <label class="switch">
+                <input id="setAutoStart" type="checkbox" onchange="markSettingsDirty()" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">当前生效 WinDivert 内核过滤器（诊断信息）</div>
+            <button class="ghost-btn" onclick="copyFilter()">复制过滤器</button>
+          </div>
+          <div id="filterPreviewBox" class="code-box">-</div>
+        </div>
+      </section>
+
+      <!-- TAB 6: LOGS -->
+      <section id="view-logs" class="view">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <div class="segmented">
+              <button id="logFilterAll" class="seg-btn active" onclick="setLogFilter(false)">全部日志</button>
+              <button id="logFilterErr" class="seg-btn" onclick="setLogFilter(true)">仅警告与错误</button>
+            </div>
+            <input id="logSearch" class="input" style="width:230px" placeholder="搜索日志关键词..." oninput="renderLogs()" />
+          </div>
+          <div class="toolbar-group">
+            <button class="ghost-btn" onclick="copyLogs()">复制全部</button>
+            <button class="ghost-btn" onclick="clearLogs()">清空日志</button>
+          </div>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- Add / Edit Rule Modal -->
+<div id="ruleModal" class="modal-backdrop" onclick="if(event.target===this) closeRuleModal()">
+  <div class="modal">
+    <div class="card-header" style="margin-bottom:0">
+      <div id="ruleModalTitle" class="card-title">新增置顶分流规则</div>
+      <button class="icon-btn" onclick="closeRuleModal()">✕</button>
+    </div>
+
+    <div class="field">
+      <label>从当前运行的程序快速填入（可选）</label>
+      <select id="mRulePicker" class="select" onchange="pickRunningProcIntoModal(this.value)">
+        <option value="">-- 选择一个正在运行的进程 --</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>规则名称</label>
+      <input id="mRuleName" class="input" placeholder="例如：国服游戏直连 / 百度网盘直连" />
+    </div>
+
+    <div class="field">
+      <label>进程名或目录路径（支持逗号分隔、* 通配符、或带 \ / 的目录路径）</label>
+      <input id="mRuleProc" class="input mono" placeholder="如：qq.exe, tim.exe 或 D:\Games\*" />
+    </div>
+
+    <div class="settings-grid">
+      <div class="field">
+        <label>协议</label>
+        <select id="mRuleProto" class="select">
+          <option value="any">any (TCP + UDP)</option>
+          <option value="tcp">tcp</option>
+          <option value="udp">udp</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>执行动作</label>
+        <select id="mRuleAction" class="select">
+          <option value="bypass_tun">bypass_tun (物理网卡直连)</option>
+          <option value="pass">pass (保持原路由/TUN)</option>
+          <option value="block">block (阻断连接)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>目标 CIDR</label>
+        <input id="mRuleCidr" class="input mono" value="0.0.0.0/0" />
+      </div>
+      <div class="field">
+        <label>目标端口（any / 80,443 / 8000-8080）</label>
+        <input id="mRulePorts" class="input mono" value="any" />
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+      <button class="ghost-btn" onclick="closeRuleModal()">取消</button>
+      <button class="primary-btn" onclick="submitRuleModal()">保存并生效</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast">
+  <span id="toastText"></span>
+  <button id="toastUndoBtn" class="toast-undo" style="display:none" onclick="undoLastDelete()">撤销</button>
+</div>
+
+<script>
+const TOKEN = document.querySelector('meta[name="bridge-token"]')?.content || '';
+
+const TAB_META = {
+  overview: ['总览仪表盘', '实时路由拓扑、旁路速率与托管进程健康度'],
+  processes: ['进程发现', '扫描本机正在运行的联网程序，一键添加按进程或按目录绕过 TUN'],
+  rules: ['分流规则', '支持多进程、通配符、安装目录匹配与一键场景预设模板'],
+  connections: ['连接监控', '查看正在接管的活跃连接与最近拦截记录'],
+  network: ['网卡与设置', '选择物理出口网卡、主题与 Fake-IP 直连设置'],
+  logs: ['运行日志', '引擎事件、网卡切换与 WinDivert 诊断输出'],
+};
+
+let currentTab = 'overview';
+let connSubTab = 'active';
+let procNetOnly = true;
+let logsErrorsOnly = false;
+let latestState = null;
+let cachedProcesses = [];
+let cachedPresets = [];
+let editingRuleIdx = null;
+let settingsDirty = false;
+let currentThemePref = 'system';
+let themeSynced = false;
+let lastDeletedRule = null;
+let lastBytes = null;
+const speedHistory = Array.from({ length: 60 }, () => ({ tx: 0, rx: 0 }));
+let toastTimer = null;
+
+const mediaDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function resolveIsDark(mode) {
+  if (mode === 'dark') return true;
+  if (mode === 'light') return false;
+  return mediaDark.matches;
+}
+
+function applyThemeVisual(mode, notifyBackend = false) {
+  currentThemePref = mode || 'system';
+  const isDark = resolveIsDark(currentThemePref);
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  document.querySelectorAll('.theme-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.themeOpt === currentThemePref);
+  });
+  const sel = document.getElementById('setThemeSelect');
+  if (sel) sel.value = currentThemePref;
+  if (notifyBackend) {
+    api('/api/theme', 'POST', { theme: currentThemePref, resolved_dark: isDark }).catch(() => {});
+  }
+}
+
+mediaDark.addEventListener('change', () => {
+  if (currentThemePref === 'system') {
+    applyThemeVisual('system', true);
+  }
+});
+
+async function selectTheme(mode) {
+  applyThemeVisual(mode, true);
+  const label = mode === 'system' ? '跟随系统' : mode === 'light' ? '浅色主题' : '深色主题';
+  showToast(`已切换为${label}`);
+}
+
+async function api(path, method = 'GET', body = null) {
+  const opts = { method, headers: { 'X-Bridge-Token': TOKEN } };
+  if (body !== null) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+function showToast(msg, isErr = false, withUndo = false) {
+  const el = document.getElementById('toast');
+  document.getElementById('toastText').textContent = msg;
+  document.getElementById('toastUndoBtn').style.display = withUndo ? '' : 'none';
+  el.className = 'toast show ' + (isErr ? 'err' : 'ok');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+    if (withUndo) lastDeletedRule = null;
+  }, withUndo ? 6000 : 3200);
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+}
+
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(2)} MB`;
+  return `${(n / 1073741824).toFixed(2)} GB`;
+}
+
+function fmtSpeed(bps) {
+  if (bps < 1024) return `${Math.round(bps)} B/s`;
+  if (bps < 1048576) return `${(bps / 1024).toFixed(1)} KB/s`;
+  return `${(bps / 1048576).toFixed(2)} MB/s`;
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tab);
+  });
+  document.querySelectorAll('.view').forEach(v => {
+    v.classList.toggle('active', v.id === 'view-' + tab);
+  });
+  const [title, sub] = TAB_META[tab] || ['', ''];
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageSub').textContent = sub;
+  if (tab === 'processes') fetchProcesses(false);
+  if (tab === 'rules' && cachedPresets.length === 0) fetchPresets();
+  if (latestState) renderAll(latestState);
+}
+
+function setConnSubTab(sub) {
+  connSubTab = sub;
+  document.getElementById('connTabActive').classList.toggle('active', sub === 'active');
+  document.getElementById('connTabClosed').classList.toggle('active', sub === 'closed');
+  renderConnections();
+}
+
+function setProcNetOnly(v) {
+  procNetOnly = v;
+  document.getElementById('procFilterNet').classList.toggle('active', v);
+  document.getElementById('procFilterAll').classList.toggle('active', !v);
+  renderProcesses();
+}
+
+function setLogFilter(errOnly) {
+  logsErrorsOnly = errOnly;
+  document.getElementById('logFilterAll').classList.toggle('active', !errOnly);
+  document.getElementById('logFilterErr').classList.toggle('active', errOnly);
+  renderLogs();
+}
+
+function markSettingsDirty() { settingsDirty = true; }
+
+function syncSettingsForm(cfg, allAdapters) {
+  const ifaceSel = document.getElementById('setIface');
+  const physicals = (allAdapters || []).filter(a => !a.is_virtual_or_tun);
+  const opts = ['<option value="">自动选择最优物理网卡（推荐）</option>']
+    .concat(physicals.map(a => `<option value="${esc(a.friendly_name)}">${esc(a.friendly_name)} (${esc(a.ipv4)} · IfIdx=${a.if_index})</option>`))
+    .join('');
+  if (ifaceSel.dataset.sig !== opts) {
+    ifaceSel.innerHTML = opts;
+    ifaceSel.dataset.sig = opts;
+  }
+  if (!settingsDirty) {
+    document.getElementById('setScope').value = cfg.intercept_scope || 'tun_only';
+    ifaceSel.value = cfg.outbound_interface || '';
+    document.getElementById('setPort').value = cfg.relay_tcp_port;
+    document.getElementById('setIdleTcp').value = cfg.idle_tcp_timeout_secs;
+    document.getElementById('setIdleUdp').value = cfg.idle_udp_timeout_secs;
+    document.getElementById('setAutoStart').checked = !!cfg.auto_start;
+    document.getElementById('setBypassFakeIp').checked = !!cfg.bypass_fake_ip;
+    document.getElementById('setDirectDns').value = cfg.direct_dns || '223.5.5.5';
+    document.getElementById('setThemeSelect').value = cfg.theme || 'system';
+  }
+}
+
+function resetSettingsForm() {
+  settingsDirty = false;
+  if (latestState) syncSettingsForm(latestState.config, latestState.all_adapters);
+  showToast('已恢复当前生效配置');
+}
+
+function renderTrafficChart() {
+  const W = 540, H = 150, padTop = 10, padBot = 4;
+  const maxVal = Math.max(4096, ...speedHistory.map(p => Math.max(p.tx, p.rx)));
+  const stepX = W / (speedHistory.length - 1);
+  const buildPaths = (key) => {
+    const pts = speedHistory.map((p, i) => [
+      +(i * stepX).toFixed(1),
+      +(H - padBot - (p[key] / maxVal) * (H - padTop - padBot)).toFixed(1),
+    ]);
+    const line = pts.map((pt, i) => (i === 0 ? `M${pt[0]},${pt[1]}` : `L${pt[0]},${pt[1]}`)).join(' ');
+    return { line, area: `${line} L${W},${H} L0,${H} Z` };
+  };
+  const rxP = buildPaths('rx');
+  const txP = buildPaths('tx');
+  document.getElementById('lineRx').setAttribute('d', rxP.line);
+  document.getElementById('areaRx').setAttribute('d', rxP.area);
+  document.getElementById('lineTx').setAttribute('d', txP.line);
+  document.getElementById('areaTx').setAttribute('d', txP.area);
+}
+
+function renderAll(st) {
+  if (!themeSynced) {
+    themeSynced = true;
+    applyThemeVisual(st.config.theme || 'system', true);
+  }
+
+  document.getElementById('uacBanner').classList.toggle('hidden', !!st.elevated);
+  const errBanner = document.getElementById('errBanner');
+  if (st.last_error) {
+    errBanner.classList.remove('hidden');
+    document.getElementById('errBannerText').textContent = '✖ ' + st.last_error;
+  } else {
+    errBanner.classList.add('hidden');
+  }
+
+  const tuns = st.all_adapters.filter(a => a.is_tun);
+  const hasFakeIpTun = tuns.some(t => t.ipv4.startsWith('198.18.') || t.ipv4.startsWith('198.19.'));
+  document.getElementById('fakeIpTip').classList.toggle('hidden', !(hasFakeIpTun && !st.config.bypass_fake_ip));
+
+  const dot = document.getElementById('sidebarDot');
+  const isRunning = st.status === 'running_tun' || st.status === 'running_all';
+  const isStandby = st.status === 'standby_tun';
+  const isActive = isRunning || isStandby;
+  dot.className = 'status-dot ' + (
+    isRunning ? 'running' : isStandby ? 'standby' : st.status === 'failsafe_paused' ? 'error' : 'stopped'
+  );
+  document.getElementById('sidebarStatus').textContent = st.status_label;
+
+  const pBtn = document.getElementById('powerBtn');
+  if (!st.elevated) {
+    pBtn.className = 'power-btn admin';
+    document.getElementById('powerBtnText').textContent = '提权并启动';
+  } else {
+    pBtn.className = 'power-btn ' + (isActive ? 'stop' : 'start');
+    document.getElementById('powerBtnText').textContent = isActive ? '暂停旁路' : '启动旁路';
+  }
+
+  const enabledRules = st.config.rules.filter(r => r.enabled !== false);
+  const bypassRules = enabledRules.filter(r => r.action === 'bypass_tun');
+
+  document.getElementById('navActiveBadge').textContent = st.stats.active_count;
+  document.getElementById('navRulesBadge').textContent = enabledRules.length;
+  const errLogs = st.logs.filter(l => l.includes('ERROR:') || l.includes('WARN:')).length;
+  const logBadge = document.getElementById('navLogErrBadge');
+  logBadge.style.display = errLogs > 0 ? '' : 'none';
+  logBadge.textContent = errLogs;
+
+  const phys = st.physical_adapter;
+  document.getElementById('topRouteChip').innerHTML =
+    `TUN: <b>${tuns.length ? esc(tuns[0].friendly_name) : '未开启'}</b> · 出口: <b>${phys ? esc(phys.friendly_name) : '未检测'}</b>`;
+
+  const scope = st.config.intercept_scope || 'tun_only';
+  document.getElementById('scopeTunBtn').classList.toggle('active', scope === 'tun_only');
+  document.getElementById('scopeAllBtn').classList.toggle('active', scope === 'all_interfaces');
+  document.getElementById('flowLine1').classList.toggle('active', isRunning);
+  document.getElementById('flowLine2').classList.toggle('active', isRunning);
+  const arrowFill = isRunning ? 'var(--green)' : 'rgba(148,163,184,0.45)';
+  document.getElementById('flowArrow1').setAttribute('fill', arrowFill);
+  document.getElementById('flowArrow2').setAttribute('fill', arrowFill);
+
+  const totalEst = st.sockets.reduce((a, x) => a + x.established, 0);
+  const totalCw = st.sockets.reduce((a, x) => a + x.close_wait, 0);
+  const procHealth = document.getElementById('topoProcHealth');
+  if (totalCw > 15) {
+    procHealth.className = 'pill red';
+    procHealth.textContent = `CloseWait 偏高 (${totalCw})`;
+  } else {
+    procHealth.className = 'pill green';
+    procHealth.textContent = `${bypassRules.length} 条旁路规则`;
+  }
+  const procPreview = bypassRules.map(r => r.process).join(', ');
+  document.getElementById('topoProcTitle').textContent = procPreview || '尚未配置旁路进程';
+  document.getElementById('topoProcSub').textContent = `总计 Estab ${totalEst} · CloseWait ${totalCw}`;
+
+  const tunPill = document.getElementById('topoTunPill');
+  if (tuns.length > 0) {
+    tunPill.className = 'pill blue';
+    tunPill.textContent = `已在线 (${tuns.length})`;
+    document.getElementById('topoTunTitle').textContent = tuns.map(t => t.friendly_name).join(' / ');
+    document.getElementById('topoTunSub').textContent = tuns.map(t => `${t.ipv4} (IfIdx=${t.if_index})`).join(', ');
+  } else {
+    tunPill.className = 'pill muted';
+    tunPill.textContent = '未检测到';
+    document.getElementById('topoTunTitle').textContent = scope === 'tun_only' ? '安全待命中' : '全网卡接管';
+    document.getElementById('topoTunSub').textContent = scope === 'tun_only' ? '物理网卡流量 100% 直放' : '未检测到 TUN 虚拟网卡';
+  }
+
+  const qSel = document.getElementById('quickIfaceSelect');
+  const physicals = st.all_adapters.filter(a => !a.is_virtual_or_tun);
+  const qOpts = ['<option value="">自动选择最优物理网卡</option>']
+    .concat(physicals.map(a => `<option value="${esc(a.friendly_name)}">${esc(a.friendly_name)} (${esc(a.ipv4)})</option>`))
+    .join('');
+  if (qSel.dataset.sig !== qOpts) {
+    qSel.innerHTML = qOpts;
+    qSel.dataset.sig = qOpts;
+  }
+  if (document.activeElement !== qSel) {
+    qSel.value = st.config.outbound_interface || '';
+  }
+  document.getElementById('topoPhysSub').textContent = phys
+    ? `${phys.ipv4} · IfIdx=${phys.if_index}${phys.gateway ? ' · GW ' + phys.gateway : ''}`
+    : '未找到可用物理网卡';
+
+  const s = st.stats;
+  document.getElementById('kpiBypassTotal').textContent = (s.total_bypassed_tcp + s.total_bypassed_udp).toLocaleString();
+  document.getElementById('kpiBypassSplit').textContent = `TCP ${s.total_bypassed_tcp} · UDP ${s.total_bypassed_udp}`;
+  document.getElementById('kpiActive').textContent = s.active_count;
+  document.getElementById('kpiBlocked').textContent = `已阻断 ${s.total_blocked} · 显式放行 ${s.total_passed}`;
+  const lastSp = speedHistory[speedHistory.length - 1];
+  document.getElementById('kpiSpeed').textContent = fmtSpeed(lastSp.tx + lastSp.rx);
+  document.getElementById('kpiBytesTotal').textContent = `累计 ↑ ${fmtBytes(s.total_tx_bytes)} · ↓ ${fmtBytes(s.total_rx_bytes)}`;
+  document.getElementById('legendTx').textContent = `↑ ${fmtSpeed(lastSp.tx)}`;
+  document.getElementById('legendRx').textContent = `↓ ${fmtSpeed(lastSp.rx)}`;
+
+  const kpiSock = document.getElementById('kpiManagedSock');
+  kpiSock.textContent = `${totalEst} / ${totalCw}`;
+  kpiSock.style.color = totalCw > 15 ? 'var(--red)' : 'var(--green)';
+
+  const sockBody = document.getElementById('sockTableBody');
+  sockBody.innerHTML = st.sockets.length ? st.sockets.map(x => {
+    const cwCls = x.close_wait > 10 ? 'red' : x.close_wait > 0 ? 'amber' : 'green';
+    return `<tr>
+      <td class="mono">${esc(x.process_name)}</td>
+      <td class="mono">${x.established}</td>
+      <td><span class="pill ${cwCls}">${x.close_wait}</span></td>
+      <td class="mono" style="color:var(--text-secondary)">${x.other_active}</td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="4" class="empty-state">暂无监控中的进程，请在「进程发现」或「分流规则」中添加</td></tr>';
+
+  document.getElementById('telDiverted').textContent = s.packets_diverted.toLocaleString();
+  document.getElementById('telPass').textContent = s.packets_passthrough.toLocaleString();
+  document.getElementById('telRedir').textContent = s.packets_redirected.toLocaleString();
+  document.getElementById('telCsum').textContent = s.checksums_fixed.toLocaleString();
+  const telErr = document.getElementById('telErr');
+  telErr.textContent = s.send_errors.toLocaleString();
+  telErr.style.color = s.send_errors > 0 ? 'var(--red)' : 'var(--green)';
+
+  renderTrafficChart();
+
+  if (currentTab === 'connections') renderConnections();
+  if (currentTab === 'rules') renderRules(st.config.rules);
+  if (currentTab === 'network') renderNetwork(st);
+  if (currentTab === 'logs') renderLogs();
+}
+
+function actionPill(action) {
+  if (action === 'bypass_tun') return '<span class="pill green">绕过 TUN</span>';
+  if (action === 'block') return '<span class="pill red">已阻断</span>';
+  if (action === 'pass') return '<span class="pill muted">保持原路由</span>';
+  return '<span class="pill muted">未配置</span>';
+}
+
+async function fetchProcesses(notify) {
+  try {
+    cachedProcesses = await api('/api/processes');
+    renderProcesses();
+    if (notify) showToast(`已扫描 ${cachedProcesses.length} 个运行中进程`);
+  } catch (e) {
+    if (notify) showToast(e.message, true);
+  }
+}
+
+function dirPatternFromPath(fullPath) {
+  if (!fullPath) return '';
+  const norm = fullPath.replace(/\\/g, '/');
+  const idx = norm.lastIndexOf('/');
+  if (idx <= 0) return '';
+  return norm.slice(0, idx + 1) + '*';
+}
+
+function renderProcesses() {
+  const q = (document.getElementById('procSearch').value || '').trim().toLowerCase();
+  const list = cachedProcesses.filter(p => {
+    const netTotal = p.tcp_established + p.tcp_close_wait + p.udp_sockets;
+    if (procNetOnly && netTotal === 0) return false;
+    if (q && !p.exe_name.toLowerCase().includes(q) && !p.full_path.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const body = document.getElementById('procTableBody');
+  body.innerHTML = list.length ? list.slice(0, 150).map(p => {
+    const dirPat = dirPatternFromPath(p.full_path);
+    const hasDir = !!dirPat && !dirPat.toLowerCase().startsWith('c:/windows/');
+    const safeExe = esc(p.exe_name);
+    const safeDir = esc(dirPat);
+    const alreadyBypass = p.matched_action === 'bypass_tun';
+    return `<tr>
+      <td style="max-width:340px">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="mono" style="font-weight:600">${safeExe}</span>
+          ${p.instance_count > 1 ? `<span class="pill muted">×${p.instance_count}</span>` : ''}
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(p.full_path)}">${esc(p.full_path || '系统受保护进程')}</div>
+      </td>
+      <td class="mono" style="font-size:11.5px;color:var(--text-secondary)">
+        TCP ${p.tcp_established}${p.tcp_close_wait > 0 ? ` · <span style="color:var(--amber)">CW ${p.tcp_close_wait}</span>` : ''} · UDP ${p.udp_sockets}
+      </td>
+      <td>${actionPill(p.matched_action)}</td>
+      <td>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          ${alreadyBypass
+            ? '<span class="pill green">✓ 已生效</span>'
+            : `<button class="ghost-btn sm emerald" onclick="quickRule('${safeExe}', 'bypass_tun')">+ 绕过 TUN</button>`}
+          ${hasDir ? `<button class="ghost-btn sm" onclick="quickRule('${safeDir}', 'bypass_tun', '${safeExe} 所在目录直连')" title="按目录绕过该软件全部子进程：${safeDir}">按目录绕过</button>` : ''}
+          ${p.matched_action === 'block' ? '' : `<button class="ghost-btn sm danger" onclick="quickRule('${safeExe}', 'block')">阻断</button>`}
+        </div>
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="4" class="empty-state">没有匹配的运行中进程，可切换到「全部运行进程」或点击刷新</td></tr>';
+}
+
+async function fetchPresets() {
+  try {
+    cachedPresets = await api('/api/presets');
+    document.getElementById('presetGrid').innerHTML = cachedPresets.map(p => `
+      <div class="preset-card">
+        <div class="preset-top">
+          <span class="preset-title">${esc(p.title)}</span>
+          <button class="ghost-btn sm emerald" onclick="applyPreset('${esc(p.id)}')">+ 导入</button>
+        </div>
+        <div class="preset-desc">${esc(p.description)}</div>
+      </div>
+    `).join('');
+  } catch (_) {}
+}
+
+function renderConnections() {
+  if (!latestState) return;
+  const s = latestState.stats;
+  document.getElementById('connActiveCnt').textContent = s.active_count;
+  document.getElementById('connClosedCnt').textContent = s.recent_closed.length;
+
+  const q = (document.getElementById('connSearch').value || '').trim().toLowerCase();
+  const list = (connSubTab === 'active' ? s.active : s.recent_closed).filter(c => {
+    if (!q) return true;
+    return c.process.toLowerCase().includes(q)
+      || c.remote_ip.toLowerCase().includes(q)
+      || String(c.remote_port).includes(q)
+      || String(c.local_port).includes(q)
+      || c.action.toLowerCase().includes(q)
+      || c.status.toLowerCase().includes(q);
+  });
+
+  const head = document.getElementById('connTableHead');
+  const body = document.getElementById('connTableBody');
+
+  if (connSubTab === 'active') {
+    head.innerHTML = '<tr><th>进程 (PID)</th><th>协议</th><th>本地地址</th><th>目标地址</th><th>策略</th><th>上传 / 下载</th></tr>';
+    body.innerHTML = list.length ? list.slice(0, 100).map(c => `<tr>
+      <td class="mono">${esc(c.process)} <span style="color:var(--text-muted)">(${c.pid})</span></td>
+      <td><span class="pill blue">${esc(c.proto)}</span></td>
+      <td class="mono" style="color:var(--text-secondary)">${esc(c.local_ip)}:${c.local_port}</td>
+      <td class="mono">${esc(c.remote_ip)}:${c.remote_port}</td>
+      <td>${actionPill(c.action)}</td>
+      <td class="mono">↑ ${fmtBytes(c.tx_bytes)} / ↓ ${fmtBytes(c.rx_bytes)}</td>
+    </tr>`).join('') : '<tr><td colspan="6" class="empty-state">当前暂无匹配的活跃接管连接</td></tr>';
+  } else {
+    head.innerHTML = '<tr><th>进程 (PID)</th><th>协议</th><th>目标地址</th><th>策略</th><th>结束状态</th><th>上传 / 下载</th></tr>';
+    body.innerHTML = list.length ? list.slice(0, 100).map(c => {
+      const stCls = (c.status === 'blocked_rst' || c.status === 'dropped') ? 'red'
+        : (c.status === 'closed' || c.status === 'idle_timeout') ? 'muted' : 'amber';
+      return `<tr>
+        <td class="mono">${esc(c.process)} <span style="color:var(--text-muted)">(${c.pid})</span></td>
+        <td><span class="pill blue">${esc(c.proto)}</span></td>
+        <td class="mono">${esc(c.remote_ip)}:${c.remote_port}</td>
+        <td>${actionPill(c.action)}</td>
+        <td><span class="pill ${stCls}">${esc(c.status)}</span></td>
+        <td class="mono">↑ ${fmtBytes(c.tx_bytes)} / ↓ ${fmtBytes(c.rx_bytes)}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6" class="empty-state">暂无历史结束或拦截记录</td></tr>';
+  }
+}
+
+function renderRules(rules) {
+  const tbody = document.getElementById('rulesTableBody');
+  const sig = JSON.stringify(rules);
+  if (tbody.dataset.sig === sig) return;
+  tbody.dataset.sig = sig;
+
+  tbody.innerHTML = rules.length ? rules.map((r, idx) => {
+    const enabled = r.enabled !== false;
+    return `<tr class="${enabled ? '' : 'disabled-row'}">
+      <td>
+        <label class="switch" title="${enabled ? '点击暂停此规则' : '点击启用此规则'}">
+          <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleRule(${idx}, this.checked)" />
+          <span class="switch-track"></span>
+        </label>
+      </td>
+      <td>
+        <div style="display:flex;align-items:center;gap:4px">
+          <button class="icon-btn" ${idx === 0 ? 'disabled' : ''} onclick="moveRule(${idx}, -1)" title="上移">↑</button>
+          <button class="icon-btn" ${idx === rules.length - 1 ? 'disabled' : ''} onclick="moveRule(${idx}, 1)" title="下移">↓</button>
+        </div>
+      </td>
+      <td style="font-weight:500">${esc(r.name)}</td>
+      <td class="mono" style="max-width:220px;word-break:break-all">${esc(r.process)}</td>
+      <td><span class="pill muted">${esc(r.protocol)}</span></td>
+      <td class="mono" style="color:var(--text-secondary)">${esc(r.cidr)}</td>
+      <td class="mono" style="color:var(--text-secondary)">${esc(r.ports)}</td>
+      <td>
+        <select class="select" style="width:100%" onchange="changeRuleAction(${idx}, this.value)">
+          <option value="bypass_tun" ${r.action === 'bypass_tun' ? 'selected' : ''}>bypass_tun (直连)</option>
+          <option value="pass" ${r.action === 'pass' ? 'selected' : ''}>pass (保持原路由)</option>
+          <option value="block" ${r.action === 'block' ? 'selected' : ''}>block (阻断)</option>
+        </select>
+      </td>
+      <td>
+        <div style="display:flex;gap:4px">
+          <button class="icon-btn" onclick="openRuleModal(${idx})" title="编辑规则">✎</button>
+          <button class="icon-btn danger" onclick="deleteRule(${idx})" title="删除规则">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="9" class="empty-state">暂无分流规则，可从上方一键导入场景预设或点击「新增置顶规则」</td></tr>';
+}
+
+function renderNetwork(st) {
+  syncSettingsForm(st.config, st.all_adapters);
+  document.getElementById('filterPreviewBox').textContent = st.filter_preview || '-';
+
+  const selectedIf = st.physical_adapter ? st.physical_adapter.if_index : -1;
+  const grid = document.getElementById('adapterGrid');
+  grid.innerHTML = st.all_adapters.map(a => {
+    const isPhys = !a.is_virtual_or_tun;
+    const isSel = a.if_index === selectedIf;
+    const cls = isSel ? 'adapter-card selectable selected'
+      : a.is_tun ? 'adapter-card tun'
+      : isPhys ? 'adapter-card selectable'
+      : 'adapter-card';
+    const rolePill = isSel ? '<span class="pill green">当前物理出口</span>'
+      : a.is_tun ? '<span class="pill blue">代理 TUN</span>'
+      : a.is_virtual_or_tun ? '<span class="pill muted">虚拟网卡</span>'
+      : '<span class="pill muted">物理网卡</span>';
+    const clickAttr = isPhys ? `onclick="setQuickInterface('${esc(a.friendly_name)}')"` : '';
+    return `<div class="${cls}" ${clickAttr}>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+        <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.friendly_name)}</span>
+        ${rolePill}
+      </div>
+      <div class="mono" style="color:var(--text-primary)">${esc(a.ipv4)} <span style="color:var(--text-muted)">· IfIdx=${a.if_index}</span></div>
+      <div style="font-size:11.5px;color:var(--text-muted);display:flex;justify-content:space-between">
+        <span>GW: ${esc(a.gateway || '-')}</span>
+        <span>${a.is_default_route ? '★ 默认路由' : ''}</span>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(a.description)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderLogs() {
+  if (!latestState) return;
+  const q = (document.getElementById('logSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('logBox');
+  const wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 36;
+  const lines = latestState.logs.filter(l => {
+    const isErr = l.includes('ERROR:');
+    const isWarn = l.includes('WARN:');
+    if (logsErrorsOnly && !isErr && !isWarn) return false;
+    if (q && !l.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  box.innerHTML = lines.length ? lines.map(l => {
+    const cls = l.includes('ERROR:') ? 'err' : l.includes('WARN:') ? 'warn' : 'info';
+    return `<div class="log-line ${cls}">${esc(l)}</div>`;
+  }).join('') : '<div class="empty-state">暂无符合条件的日志</div>';
+  if (wasAtBottom) box.scrollTop = box.scrollHeight;
+}
+
+// Actions
+async function handlePowerClick() {
+  if (latestState && !latestState.elevated) {
+    showToast('需要管理员权限，正在触发 UAC 提权重启...');
+    await relaunchAdmin();
+    return;
+  }
+  try {
+    const r = await api('/api/engine/toggle', 'POST');
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function refreshAdapters() {
+  try {
+    const r = await api('/api/adapters/refresh', 'POST');
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function setQuickInterface(val) {
+  try {
+    const r = await api('/api/settings/interface', 'POST', { outbound_interface: val });
+    settingsDirty = false;
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function setScope(scope) {
+  try {
+    const r = await api('/api/settings/scope', 'POST', { intercept_scope: scope });
+    settingsDirty = false;
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function saveSettings() {
+  try {
+    const payload = {
+      outbound_interface: document.getElementById('setIface').value,
+      intercept_scope: document.getElementById('setScope').value,
+      relay_tcp_port: parseInt(document.getElementById('setPort').value, 10),
+      idle_tcp_timeout_secs: parseInt(document.getElementById('setIdleTcp').value, 10),
+      idle_udp_timeout_secs: parseInt(document.getElementById('setIdleUdp').value, 10),
+      auto_start: document.getElementById('setAutoStart').checked,
+      bypass_fake_ip: document.getElementById('setBypassFakeIp').checked,
+      direct_dns: document.getElementById('setDirectDns').value.trim() || '223.5.5.5',
+    };
+    const r = await api('/api/settings', 'POST', payload);
+    settingsDirty = false;
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function reloadConfig() {
+  try {
+    const r = await api('/api/config/reload', 'POST');
+    settingsDirty = false;
+    themeSynced = false;
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function openConfig() {
+  try {
+    const r = await api('/api/config/open', 'POST');
+    showToast(r.message);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function quickRule(process, action, customName = null) {
+  try {
+    const r = await api('/api/rules/quick', 'POST', { process, action, name: customName });
+    showToast(r.message);
+    await pollState();
+    if (currentTab === 'processes') await fetchProcesses(false);
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function applyPreset(presetId) {
+  try {
+    const r = await api('/api/rules/apply-preset', 'POST', { preset_id: presetId });
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function toggleRule(idx, enabled) {
+  try {
+    const r = await api('/api/rules/toggle', 'POST', { idx, enabled });
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function changeRuleAction(idx, action) {
+  try {
+    const r = await api('/api/rules/action', 'POST', { idx, action });
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function moveRule(idx, delta) {
+  try {
+    const r = await api('/api/rules/move', 'POST', { idx, delta });
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function deleteRule(idx) {
+  try {
+    const r = await api('/api/rules/delete', 'POST', { idx });
+    lastDeletedRule = { idx: r.idx, rule: r.deleted };
+    showToast(r.message, false, true);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function undoLastDelete() {
+  if (!lastDeletedRule) return;
+  const payload = lastDeletedRule;
+  lastDeletedRule = null;
+  try {
+    const r = await api('/api/rules/restore', 'POST', payload);
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function populateModalProcessPicker() {
+  const picker = document.getElementById('mRulePicker');
+  if (cachedProcesses.length === 0) {
+    try { cachedProcesses = await api('/api/processes'); } catch (_) {}
+  }
+  picker.innerHTML = '<option value="">-- 选择一个正在运行的进程快速填入 --</option>'
+    + cachedProcesses.slice(0, 80).map(p => {
+      const net = p.tcp_established + p.udp_sockets;
+      const hint = net > 0 ? ` [活跃联网 ${net}]` : '';
+      return `<option value="${esc(p.exe_name)}">${esc(p.exe_name)}${hint}</option>`;
+    }).join('');
+}
+
+function pickRunningProcIntoModal(exe) {
+  if (!exe) return;
+  document.getElementById('mRuleProc').value = exe;
+  if (!document.getElementById('mRuleName').value.trim()) {
+    document.getElementById('mRuleName').value = `${exe} 绕过 TUN 直连`;
+  }
+}
+
+function openRuleModal(idx) {
+  editingRuleIdx = idx;
+  populateModalProcessPicker();
+  if (idx !== null && latestState && latestState.config.rules[idx]) {
+    const r = latestState.config.rules[idx];
+    document.getElementById('ruleModalTitle').textContent = '编辑分流规则';
+    document.getElementById('mRuleName').value = r.name;
+    document.getElementById('mRuleProc').value = r.process;
+    document.getElementById('mRuleProto').value = r.protocol || 'any';
+    document.getElementById('mRuleCidr').value = r.cidr || '0.0.0.0/0';
+    document.getElementById('mRulePorts').value = r.ports || 'any';
+    document.getElementById('mRuleAction').value = r.action || 'bypass_tun';
+  } else {
+    document.getElementById('ruleModalTitle').textContent = '新增置顶分流规则';
+    document.getElementById('mRuleName').value = '';
+    document.getElementById('mRuleProc').value = '';
+    document.getElementById('mRuleProto').value = 'any';
+    document.getElementById('mRuleCidr').value = '0.0.0.0/0';
+    document.getElementById('mRulePorts').value = 'any';
+    document.getElementById('mRuleAction').value = 'bypass_tun';
+  }
+  document.getElementById('ruleModal').classList.add('open');
+}
+function closeRuleModal() { document.getElementById('ruleModal').classList.remove('open'); }
+
+async function submitRuleModal() {
+  try {
+    const proc = document.getElementById('mRuleProc').value.trim();
+    const name = document.getElementById('mRuleName').value.trim() || proc;
+    const existingEnabled = (editingRuleIdx !== null && latestState?.config.rules[editingRuleIdx])
+      ? (latestState.config.rules[editingRuleIdx].enabled !== false)
+      : true;
+    const rule = {
+      name,
+      process: proc,
+      protocol: document.getElementById('mRuleProto').value,
+      cidr: document.getElementById('mRuleCidr').value.trim() || '0.0.0.0/0',
+      ports: document.getElementById('mRulePorts').value.trim() || 'any',
+      action: document.getElementById('mRuleAction').value,
+      enabled: existingEnabled,
+    };
+    const r = editingRuleIdx === null
+      ? await api('/api/rules/add', 'POST', rule)
+      : await api('/api/rules/update', 'POST', { idx: editingRuleIdx, rule });
+    closeRuleModal();
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function resetStats() {
+  try {
+    const r = await api('/api/stats/reset', 'POST');
+    lastBytes = null;
+    speedHistory.forEach(p => { p.tx = 0; p.rx = 0; });
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+async function clearLogs() {
+  try {
+    const r = await api('/api/logs/clear', 'POST');
+    showToast(r.message);
+    await pollState();
+  } catch (e) { showToast(e.message, true); }
+}
+
+function copyLogs() {
+  if (!latestState) return;
+  navigator.clipboard.writeText(latestState.logs.join('\n'));
+  showToast('已复制全部日志到剪贴板');
+}
+
+function copyFilter() {
+  if (!latestState) return;
+  navigator.clipboard.writeText(latestState.filter_preview || '');
+  showToast('已复制 WinDivert 内核过滤器');
+}
+
+async function hideToTray() { await api('/api/window/hide', 'POST').catch(() => {}); }
+async function quitApp() { await api('/api/window/quit', 'POST').catch(() => {}); }
+async function relaunchAdmin() { await api('/api/window/relaunch-admin', 'POST').catch(() => {}); }
+
+async function pollState() {
+  try {
+    const st = await api('/api/state');
+    const now = performance.now();
+    const tx = st.stats.total_tx_bytes;
+    const rx = st.stats.total_rx_bytes;
+    if (lastBytes && now > lastBytes.ts) {
+      const dt = (now - lastBytes.ts) / 1000;
+      speedHistory.push({
+        tx: Math.max(0, (tx - lastBytes.tx) / dt),
+        rx: Math.max(0, (rx - lastBytes.rx) / dt),
+      });
+      if (speedHistory.length > 60) speedHistory.shift();
+    }
+    lastBytes = { tx, rx, ts: now };
+    latestState = st;
+    renderAll(st);
+  } catch (_) {}
+}
+
+fetchPresets();
+pollState();
+setInterval(pollState, 1000);
+</script>
+</body>
+</html>
