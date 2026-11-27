@@ -9,8 +9,8 @@
 [![Release](https://img.shields.io/github/v/release/Sierror0908/WinNetManager?style=flat-square&color=2563eb)](https://github.com/Sierror0908/WinNetManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0ea5e9?style=flat-square&logo=windows)](https://github.com/Sierror0908/WinNetManager/releases)
 [![Rust](https://img.shields.io/badge/Rust-2021-f97316?style=flat-square&logo=rust)](https://www.rust-lang.org/)
-[![Zero Driver](https://img.shields.io/badge/default-Zero%20Driver-10b981?style=flat-square)](#%E5%8F%AF%E9%80%89%E9%AB%98%E7%BA%A7%E6%A8%A1%E5%9D%97%E8%BF%9B%E7%A8%8B%E7%BA%A7-tun-%E6%97%81%E8%B7%AF)
-[![License](https://img.shields.io/github/license/Sierror0908/WinNetManager?style=flat-square)](LICENSE)
+[![Zero Driver](https://img.shields.io/badge/default-Zero%20Driver-10b981?style=flat-square)](#-安全与零驱动设计)
+[![License](https://img.shields.io/github/license/Sierror0908/WinNetManager?style=flat-square&color=6366f1)](LICENSE)
 
 [立即下载](#-下载与使用) · [核心功能](#-核心功能) · [安全与零驱动设计](#-安全与零驱动设计) · [源码构建](#-从源码构建)
 
@@ -104,4 +104,4 @@ git push origin v0.4.1
 ## 📄 开源协议与致谢
 
 - 本项目源码采用 [MIT License](LICENSE) 开源。
-- 随包分发的 [WinDivert](https://reqrypt.org/windivert.html)（`vendor/WinDivert-2.2.2-A`）遵循其原始 LGPLv3 / GPLv2 双重许可，详见 `vendor/WinDivert-2.2.2-A/LICENSE`。
+- 随包分发的 [WinDivert](https://reqrypt.org/windivert.html)（`vendor/WinDivert-2.2.2-A`）遵循其原始 LGPLv3 / GPLv2 双重许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `vendor/WinDivert-2.2.2-A/LICENSE`。
