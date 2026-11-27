@@ -1,7 +1,112 @@
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 pub const PROTO_TCP: u8 = 6;
 pub const PROTO_UDP: u8 = 17;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ParsedIpv6Packet {
+    #[allow(dead_code)]
+    pub total_len: usize,
+    pub proto: u8,
+    pub src_ip: Ipv6Addr,
+    pub dst_ip: Ipv6Addr,
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub tcp_flags: u8,
+}
+
+impl ParsedIpv6Packet {
+    #[inline]
+    pub fn is_tcp_syn_only(&self) -> bool {
+        self.proto == PROTO_TCP && (self.tcp_flags & 0x12) == 0x02
+    }
+}
+
+/// Parse a base IPv6 packet (40-byte header) carrying TCP or UDP.
+pub fn parse_ipv6_packet(data: &[u8]) -> Option<ParsedIpv6Packet> {
+    if data.len() < 40 || (data[0] >> 4) != 6 {
+        return None;
+    }
+    let payload_len = u16::from_be_bytes([data[4], data[5]]) as usize;
+    let total_len = if payload_len == 0 {
+        data.len()
+    } else {
+        (40 + payload_len).min(data.len())
+    };
+    let proto = data[6];
+    let src_bytes: [u8; 16] = data[8..24].try_into().ok()?;
+    let dst_bytes: [u8; 16] = data[24..40].try_into().ok()?;
+    let src_ip = Ipv6Addr::from(src_bytes);
+    let dst_ip = Ipv6Addr::from(dst_bytes);
+
+    match proto {
+        PROTO_TCP => {
+            if total_len < 60 {
+                return None;
+            }
+            let src_port = u16::from_be_bytes([data[40], data[41]]);
+            let dst_port = u16::from_be_bytes([data[42], data[43]]);
+            let tcp_flags = data[53];
+            Some(ParsedIpv6Packet {
+                total_len,
+                proto,
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                tcp_flags,
+            })
+        }
+        PROTO_UDP => {
+            if total_len < 48 {
+                return None;
+            }
+            let src_port = u16::from_be_bytes([data[40], data[41]]);
+            let dst_port = u16::from_be_bytes([data[42], data[43]]);
+            Some(ParsedIpv6Packet {
+                total_len,
+                proto,
+                src_ip,
+                dst_ip,
+                src_port,
+                dst_port,
+                tcp_flags: 0,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Build an inbound IPv6 TCP RST+ACK packet in response to a blocked outbound IPv6 SYN
+/// so dual-stack apps immediately fall back to IPv4 instead of waiting for SYN timeout.
+pub fn build_tcp_rst_for_outbound_v6(
+    syn_data: &[u8],
+    parsed: &ParsedIpv6Packet,
+) -> Option<Vec<u8>> {
+    if parsed.proto != PROTO_TCP || syn_data.len() < 60 {
+        return None;
+    }
+    let seq = u32::from_be_bytes([syn_data[44], syn_data[45], syn_data[46], syn_data[47]]);
+    let ack_num = seq.wrapping_add(1);
+
+    let mut buf = vec![0u8; 60];
+    // IPv6 header (40 bytes)
+    buf[0] = 0x60; // version 6
+    buf[4..6].copy_from_slice(&20u16.to_be_bytes()); // payload length = 20-byte TCP header
+    buf[6] = PROTO_TCP;
+    buf[7] = 64; // hop limit
+    buf[8..24].copy_from_slice(&parsed.dst_ip.octets());
+    buf[24..40].copy_from_slice(&parsed.src_ip.octets());
+
+    // TCP header (20 bytes, RST | ACK)
+    buf[40..42].copy_from_slice(&parsed.dst_port.to_be_bytes());
+    buf[42..44].copy_from_slice(&parsed.src_port.to_be_bytes());
+    buf[44..48].copy_from_slice(&0u32.to_be_bytes());
+    buf[48..52].copy_from_slice(&ack_num.to_be_bytes());
+    buf[52] = 0x50; // data offset = 5 (20 bytes)
+    buf[53] = 0x14; // RST | ACK
+    Some(buf)
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct ParsedIpv4Packet {
@@ -149,7 +254,7 @@ pub fn build_ipv4_udp_packet(
     // IPv4 header
     buf[0] = 0x45;
     buf[2..4].copy_from_slice(&(total_len as u16).to_be_bytes());
-    buf[6] = 0x40; // DF
+    buf[6] = 0x00; // Allow fragmentation if needed on synthesized inbound UDP
     buf[8] = 64; // TTL
     buf[9] = PROTO_UDP;
     buf[12..16].copy_from_slice(&src_ip.octets());
@@ -269,5 +374,37 @@ mod tests {
         assert!(is_non_routable_or_lan(Ipv4Addr::new(0, 0, 0, 1)));
         assert!(!is_non_routable_or_lan(Ipv4Addr::new(129, 226, 3, 47)));
         assert!(!is_non_routable_or_lan(Ipv4Addr::new(101, 32, 104, 41)));
+    }
+
+    #[test]
+    fn parse_ipv6_tcp_syn_and_build_rst() {
+        let mut pkt = vec![0u8; 60];
+        pkt[0] = 0x60; // IPv6
+        pkt[4..6].copy_from_slice(&20u16.to_be_bytes());
+        pkt[6] = PROTO_TCP;
+        pkt[7] = 64;
+        let src = Ipv6Addr::new(0x240e, 0x390, 1, 2, 3, 4, 5, 6);
+        let dst = Ipv6Addr::new(0x2402, 0x4e00, 0x1013, 0xe500, 0, 0, 0, 1);
+        pkt[8..24].copy_from_slice(&src.octets());
+        pkt[24..40].copy_from_slice(&dst.octets());
+        pkt[40..42].copy_from_slice(&55000u16.to_be_bytes());
+        pkt[42..44].copy_from_slice(&443u16.to_be_bytes());
+        pkt[44..48].copy_from_slice(&1000u32.to_be_bytes()); // seq
+        pkt[52] = 0x50;
+        pkt[53] = 0x02; // SYN
+
+        let parsed = parse_ipv6_packet(&pkt).unwrap();
+        assert!(parsed.is_tcp_syn_only());
+        assert_eq!(parsed.src_port, 55000);
+        assert_eq!(parsed.dst_port, 443);
+
+        let rst = build_tcp_rst_for_outbound_v6(&pkt, &parsed).unwrap();
+        let p_rst = parse_ipv6_packet(&rst).unwrap();
+        assert_eq!(p_rst.src_ip, dst);
+        assert_eq!(p_rst.dst_ip, src);
+        assert_eq!(p_rst.src_port, 443);
+        assert_eq!(p_rst.dst_port, 55000);
+        assert_eq!(p_rst.tcp_flags, 0x14);
+        assert_eq!(u32::from_be_bytes([rst[48], rst[49], rst[50], rst[51]]), 1001);
     }
 }

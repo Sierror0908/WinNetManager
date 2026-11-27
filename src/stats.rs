@@ -1,7 +1,7 @@
 use dashmap::DashMap;
 use serde::Serialize;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     net::Ipv4Addr,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -42,8 +42,10 @@ pub struct TrafficStats {
     pub packets_redirected: AtomicU64,
     pub checksums_fixed: AtomicU64,
     pub send_errors: AtomicU64,
+    pub ipv6_fallback_blocked: AtomicU64,
     active: DashMap<u64, ConnRecord>,
     recent_closed: Mutex<VecDeque<ConnRecord>>,
+    rule_hits: DashMap<String, AtomicU64>,
 }
 
 impl TrafficStats {
@@ -61,8 +63,25 @@ impl TrafficStats {
             packets_redirected: AtomicU64::new(0),
             checksums_fixed: AtomicU64::new(0),
             send_errors: AtomicU64::new(0),
+            ipv6_fallback_blocked: AtomicU64::new(0),
             active: DashMap::new(),
             recent_closed: Mutex::new(VecDeque::with_capacity(200)),
+            rule_hits: DashMap::new(),
+        }
+    }
+
+    pub fn record_rule_hit(&self, rule_name: Option<&str>) {
+        if let Some(name) = rule_name {
+            if !name.is_empty() && name != "-" {
+                if let Some(counter) = self.rule_hits.get(name) {
+                    counter.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    self.rule_hits
+                        .entry(name.to_string())
+                        .or_insert_with(|| AtomicU64::new(0))
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+            }
         }
     }
 
@@ -182,6 +201,12 @@ impl TrafficStats {
         self.packets_redirected.store(0, Ordering::Relaxed);
         self.checksums_fixed.store(0, Ordering::Relaxed);
         self.send_errors.store(0, Ordering::Relaxed);
+        self.ipv6_fallback_blocked.store(0, Ordering::Relaxed);
+        self.rule_hits.clear();
+        for mut entry in self.active.iter_mut() {
+            entry.tx_bytes = 0;
+            entry.rx_bytes = 0;
+        }
         if let Ok(mut q) = self.recent_closed.lock() {
             q.clear();
         }
@@ -206,6 +231,12 @@ impl TrafficStats {
             .map(|q| q.iter().cloned().collect())
             .unwrap_or_default();
 
+        let rule_hits: HashMap<String, u64> = self
+            .rule_hits
+            .iter()
+            .map(|e| (e.key().clone(), e.value().load(Ordering::Relaxed)))
+            .collect();
+
         StatsSnapshot {
             total_bypassed_tcp: self.total_bypassed_tcp.load(Ordering::Relaxed),
             total_bypassed_udp: self.total_bypassed_udp.load(Ordering::Relaxed),
@@ -218,9 +249,11 @@ impl TrafficStats {
             packets_redirected: self.packets_redirected.load(Ordering::Relaxed),
             checksums_fixed: self.checksums_fixed.load(Ordering::Relaxed),
             send_errors: self.send_errors.load(Ordering::Relaxed),
+            ipv6_fallback_blocked: self.ipv6_fallback_blocked.load(Ordering::Relaxed),
             active_count: active.len(),
             active,
             recent_closed,
+            rule_hits,
         }
     }
 }
@@ -238,9 +271,11 @@ pub struct StatsSnapshot {
     pub packets_redirected: u64,
     pub checksums_fixed: u64,
     pub send_errors: u64,
+    pub ipv6_fallback_blocked: u64,
     pub active_count: usize,
     pub active: Vec<ConnRecord>,
     pub recent_closed: Vec<ConnRecord>,
+    pub rule_hits: HashMap<String, u64>,
 }
 
 fn now_ms() -> u64 {

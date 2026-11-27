@@ -1,11 +1,11 @@
 [package]
-name = "tunbridge"
-version = "0.2.0"
+name = "winnet-manager"
+version = "0.4.0"
 edition = "2021"
-description = "Zero-injection WinDivert general-purpose per-process TUN bypass & split-tunneling manager for Windows"
+description = "WinNet Manager: Unified Windows network governance, diagnostics, and optional per-process TUN bypass"
 
 [[bin]]
-name = "TunBridge"
+name = "WinNetManager"
 path = "src/main.rs"
 
 [dependencies]
@@ -30,12 +30,18 @@ version = "0.59"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_System_Services",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Shell",

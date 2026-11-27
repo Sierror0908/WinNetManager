@@ -1,15 +1,22 @@
 use crate::{
-    net_if::{bind_socket_to_interface, AdapterInfo},
+    net_if::{bind_socket_to_interface, disable_udp_connreset, AdapterInfo},
     packet::build_ipv4_udp_packet,
-    sni_dns::{extract_hostname_from_initial_payload, is_fake_ip, resolve_ipv4_direct},
+    sni_dns::{
+        extract_hostname_from_initial_payload, is_fake_ip, looks_like_http_request,
+        resolve_ipv4_direct_all, tls_expected_record_len, DnsCacheEntry,
+    },
     stats::TrafficStats,
 };
 use dashmap::{DashMap, DashSet};
-use socket2::{Domain, Protocol, Socket, Type};
+use socket2::{Domain, Protocol, SockRef, Socket, Type};
 use std::{
+    collections::HashSet,
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     os::windows::io::{FromRawSocket, IntoRawSocket},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use tokio::{
@@ -20,8 +27,12 @@ use tokio::{
 use windivert::prelude::*;
 use windivert_sys::ChecksumFlags;
 
-const MAX_UDP_SESSIONS: usize = 512;
+/// Maximum concurrent local UDP endpoints (Endpoint-Independent / Full-Cone NAT).
+/// Each local app UDP port uses ONE socket regardless of how many remote peers it talks to.
+const MAX_UDP_ENDPOINTS: usize = 1024;
 const HALF_CLOSE_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+const FAKE_IP_PEEK_MAX_BYTES: usize = 16 * 1024;
+const FAKE_IP_PEEK_TIMEOUT: Duration = Duration::from_millis(2500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TcpNatKey {
@@ -41,12 +52,11 @@ pub struct TcpNatEntry {
     pub closed_at: Option<Instant>,
 }
 
+/// Endpoint-Independent Mapping (Full-Cone friendly): keyed strictly by local `(client_ip, client_port)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct UdpSessionKey {
+pub struct UdpEndpointKey {
     pub client_ip: Ipv4Addr,
     pub client_port: u16,
-    pub dst_ip: Ipv4Addr,
-    pub dst_port: u16,
 }
 
 #[derive(Debug)]
@@ -63,26 +73,39 @@ pub struct UdpOutboundPacket {
     pub payload: Vec<u8>,
 }
 
+struct UdpDatagramOut {
+    dst_ip: Ipv4Addr,
+    dst_port: u16,
+    payload: Vec<u8>,
+}
+
 #[derive(Clone)]
 pub struct RelayContext {
     pub physical_adapter: AdapterInfo,
     pub direct_dns: Ipv4Addr,
-    pub dns_cache: Arc<DashMap<String, (Ipv4Addr, Instant)>>,
+    pub dns_cache: Arc<DashMap<String, DnsCacheEntry>>,
     pub tcp_nat: Arc<DashMap<TcpNatKey, TcpNatEntry>>,
     pub relay_outbound_tcp_ports: Arc<DashSet<u16>>,
     pub relay_outbound_udp_ports: Arc<DashSet<u16>>,
     pub stats: Arc<TrafficStats>,
     pub idle_tcp_timeout: Duration,
     pub idle_udp_timeout: Duration,
+    pub log_sink: crate::divert::LogSink,
+    pub on_egress_blocked: Arc<dyn Fn(String) + Send + Sync>,
+    pub wfp_block_notified: Arc<AtomicBool>,
+    pub connect_err_logged: Arc<AtomicU64>,
 }
 
 impl RelayContext {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         physical_adapter: AdapterInfo,
         direct_dns: Ipv4Addr,
         stats: Arc<TrafficStats>,
         idle_tcp_timeout_secs: u64,
         idle_udp_timeout_secs: u64,
+        log_sink: crate::divert::LogSink,
+        on_egress_blocked: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Self {
         Self {
             physical_adapter,
@@ -94,19 +117,69 @@ impl RelayContext {
             stats,
             idle_tcp_timeout: Duration::from_secs(idle_tcp_timeout_secs.max(10)),
             idle_udp_timeout: Duration::from_secs(idle_udp_timeout_secs.max(10)),
+            log_sink,
+            on_egress_blocked,
+            wfp_block_notified: Arc::new(AtomicBool::new(false)),
+            connect_err_logged: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    pub fn notify_wfp_egress_block(&self, proto: &str, target: SocketAddr) {
+        if !self.wfp_block_notified.swap(true, Ordering::SeqCst) {
+            let msg = format!(
+                "物理网卡直连出口被系统 WFP 规则拦截 (WSAEACCES 10013，{proto} -> {target})：通常是因为代理客户端（如 MonoCloud / Clash / Mihomo / sing-box）在 TUN 设置中开启了「严格路由 (strict-route) / 防泄漏锁死」，或第三方出站防火墙拦截了 WinNetManager.exe。请在代理软件中关闭「严格路由 (strict-route)」或放行 WinNetManager.exe 物理网卡出站后重试。"
+            );
+            (self.log_sink)(format!("ERROR: {msg}"));
+            (self.on_egress_blocked)(msg);
         }
     }
 }
 
+fn classify_connect_os_error(err: &std::io::Error) -> &'static str {
+    match err.raw_os_error() {
+        Some(10013) => "wfp_blocked",
+        Some(10061) => "conn_refused",
+        Some(10051) | Some(10065) => "net_unreachable",
+        Some(10049) => "addr_not_avail",
+        Some(10060) => "connect_timeout",
+        _ => "connect_err",
+    }
+}
+
+/// Abort a locally accepted TCP client stream with an immediate TCP RST (`SO_LINGER=0`)
+/// when upstream direct connect fails, so apps like WeChat fail over immediately instead of stalling on FIN.
+fn abort_client_with_rst(stream: TcpStream) {
+    let _ = SockRef::from(&stream).set_linger(Some(Duration::ZERO));
+    drop(stream);
+}
+
 /// Bind the local transparent TCP relay listener upfront so port conflicts fail immediately.
+/// Retries briefly on `AddrInUse` to gracefully tolerate asynchronous socket teardown during hot-rebind.
 pub fn bind_tcp_relay_listener(listen_port: u16) -> Result<std::net::TcpListener, String> {
     let addr = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, listen_port);
-    let std_listener = std::net::TcpListener::bind(addr)
-        .map_err(|e| format!("绑定本地转发端口 0.0.0.0:{listen_port} 失败 (可能已被占用): {e}"))?;
-    std_listener
-        .set_nonblocking(true)
-        .map_err(|e| format!("设置 TCP 监听非阻塞失败: {e}"))?;
-    Ok(std_listener)
+    let mut last_err = None;
+    for attempt in 0..6 {
+        match std::net::TcpListener::bind(addr) {
+            Ok(std_listener) => {
+                std_listener
+                    .set_nonblocking(true)
+                    .map_err(|e| format!("设置 TCP 监听非阻塞失败: {e}"))?;
+                return Ok(std_listener);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && attempt < 5 => {
+                last_err = Some(e);
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            Err(e) => {
+                last_err = Some(e);
+                break;
+            }
+        }
+    }
+    Err(format!(
+        "绑定本地转发端口 0.0.0.0:{listen_port} 失败 (可能已被占用): {}",
+        last_err.unwrap()
+    ))
 }
 
 /// Open the UDP send-only WinDivert handle upfront so driver errors fail immediately.
@@ -124,7 +197,6 @@ pub async fn run_tcp_relay(
     let listener = TcpListener::from_std(std_listener)
         .map_err(|e| format!("转换 Tokio TcpListener 失败: {e}"))?;
 
-    // Periodic sweeper for closed or orphaned (never-accepted) NAT entries
     let nat_sweep = Arc::clone(&ctx.tcp_nat);
     let stats_sweep = Arc::clone(&ctx.stats);
     let mut sweep_shutdown = shutdown.clone();
@@ -194,6 +266,122 @@ pub async fn run_tcp_relay(
     Ok(())
 }
 
+/// Read initial client bytes (handling segmented or large Post-Quantum TLS ClientHello and HTTP headers)
+/// until a hostname is extracted or the record/header completes.
+async fn read_initial_hostname_payload(
+    client_stream: &mut TcpStream,
+) -> Result<(Vec<u8>, Option<String>), &'static str> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 4096];
+    let deadline = tokio::time::Instant::now() + FAKE_IP_PEEK_TIMEOUT;
+
+    loop {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let remain = deadline - now;
+        let read_res = tokio::time::timeout(remain, client_stream.read(&mut chunk)).await;
+        match read_res {
+            Ok(Ok(0)) => {
+                if buf.is_empty() {
+                    return Err("fake_ip_eof");
+                }
+                break;
+            }
+            Ok(Ok(n)) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(host) = extract_hostname_from_initial_payload(&buf) {
+                    return Ok((buf, Some(host)));
+                }
+                if buf.len() >= FAKE_IP_PEEK_MAX_BYTES {
+                    break;
+                }
+                // If it's a TLS record and we haven't received the full record yet, keep reading!
+                if let Some(expected_len) = tls_expected_record_len(&buf) {
+                    if buf.len() < expected_len {
+                        continue;
+                    }
+                    break;
+                }
+                // If it looks like HTTP and we haven't seen `\r\n\r\n` yet, keep reading!
+                if looks_like_http_request(&buf) {
+                    if !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        continue;
+                    }
+                    break;
+                }
+                // Unknown binary protocol: don't stall waiting for more bytes
+                if buf.len() >= 5 {
+                    break;
+                }
+            }
+            Ok(Err(_)) => return Err("fake_ip_eof"),
+            Err(_) => {
+                if buf.is_empty() {
+                    return Err("fake_ip_eof");
+                }
+                break;
+            }
+        }
+    }
+
+    let host = extract_hostname_from_initial_payload(&buf);
+    Ok((buf, host))
+}
+
+async fn connect_via_physical_nic(
+    target: SocketAddr,
+    ctx: &RelayContext,
+    shutdown: &mut watch::Receiver<bool>,
+) -> Result<(TcpStream, u16), &'static str> {
+    let sock = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))
+        .map_err(|_| "socket_err")?;
+    bind_socket_to_interface(&sock, &ctx.physical_adapter).map_err(|_| "bind_err")?;
+    let bound_port = sock
+        .local_addr()
+        .ok()
+        .and_then(|a| a.as_socket_ipv4())
+        .map(|a| a.port())
+        .ok_or("addr_err")?;
+    sock.set_nonblocking(true).map_err(|_| "nonblock_err")?;
+
+    ctx.relay_outbound_tcp_ports.insert(bound_port);
+    let tokio_sock = unsafe { TcpSocket::from_raw_socket(sock.into_raw_socket()) };
+
+    let connect_res = tokio::select! {
+        _ = shutdown.changed() => {
+            ctx.relay_outbound_tcp_ports.remove(&bound_port);
+            return Err("stopped");
+        }
+        r = tokio::time::timeout(Duration::from_secs(12), tokio_sock.connect(target)) => r,
+    };
+
+    match connect_res {
+        Ok(Ok(s)) => Ok((s, bound_port)),
+        Ok(Err(e)) => {
+            ctx.relay_outbound_tcp_ports.remove(&bound_port);
+            let status = classify_connect_os_error(&e);
+            if status == "wfp_blocked" {
+                ctx.notify_wfp_egress_block("TCP", target);
+            } else {
+                let n = ctx.connect_err_logged.fetch_add(1, Ordering::Relaxed) + 1;
+                if n <= 5 || n % 50 == 0 {
+                    (ctx.log_sink)(format!(
+                        "WARN: 物理网卡直连 {target} 失败 (os={:?}, 累计 {n} 次): {e}",
+                        e.raw_os_error()
+                    ));
+                }
+            }
+            Err(status)
+        }
+        Err(_) => {
+            ctx.relay_outbound_tcp_ports.remove(&bound_port);
+            Err("connect_timeout")
+        }
+    }
+}
+
 async fn handle_tcp_client(
     mut client_stream: TcpStream,
     client_ip: Ipv4Addr,
@@ -216,28 +404,25 @@ async fn handle_tcp_client(
 
     let _ = client_stream.set_nodelay(true);
 
-    // If destination is a Fake-IP (198.18.0.0/15), sniff the initial TLS ClientHello (SNI)
-    // or HTTP Host header and resolve the real IP via direct physical-NIC DNS.
     let mut initial_payload: Option<Vec<u8>> = None;
-    let target_ip = if is_fake_ip(entry.orig_dst_ip) {
-        let mut peek_buf = vec![0u8; 4096];
-        let n = match tokio::time::timeout(Duration::from_secs(3), client_stream.read(&mut peek_buf))
-            .await
-        {
-            Ok(Ok(n)) if n > 0 => n,
-            _ => {
-                ctx.stats.close_conn(entry.conn_id, "fake_ip_eof");
-                mark_nat_closed(&ctx.tcp_nat, key);
+    let mut resolved_hostname: Option<String> = None;
+    let target_ips: Vec<Ipv4Addr> = if is_fake_ip(entry.orig_dst_ip) {
+        let (peek_buf, maybe_host) = match read_initial_hostname_payload(&mut client_stream).await {
+            Ok(v) => v,
+            Err(status) => {
+                ctx.stats.close_conn(entry.conn_id, status);
+                mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
+                abort_client_with_rst(client_stream);
                 return;
             }
         };
-        peek_buf.truncate(n);
-        let Some(hostname) = extract_hostname_from_initial_payload(&peek_buf) else {
+        let Some(hostname) = maybe_host else {
             ctx.stats.close_conn(entry.conn_id, "fake_ip_no_sni");
-            mark_nat_closed(&ctx.tcp_nat, key);
+            mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
+            abort_client_with_rst(client_stream);
             return;
         };
-        let real_ip = match resolve_ipv4_direct(
+        let ips = match resolve_ipv4_direct_all(
             &hostname,
             ctx.direct_dns,
             &ctx.physical_adapter,
@@ -246,87 +431,55 @@ async fn handle_tcp_client(
         )
         .await
         {
-            Ok(ip) => ip,
+            Ok(ips) => ips,
             Err(e) => {
                 tracing::debug!("Fake-IP direct DNS resolve {hostname} failed: {e}");
                 ctx.stats.close_conn(entry.conn_id, "dns_err");
-                mark_nat_closed(&ctx.tcp_nat, key);
+                mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
+                abort_client_with_rst(client_stream);
                 return;
             }
         };
-        ctx.stats
-            .update_remote_ip(entry.conn_id, format!("{hostname} ({real_ip})"));
+        resolved_hostname = Some(hostname);
         initial_payload = Some(peek_buf);
-        real_ip
+        ips
     } else {
-        entry.orig_dst_ip
+        vec![entry.orig_dst_ip]
     };
 
-    let target = SocketAddr::V4(SocketAddrV4::new(target_ip, entry.orig_dst_port));
-
-    let sock = match Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::warn!("create outbound socket failed: {e}");
-            ctx.stats.close_conn(entry.conn_id, "socket_err");
-            mark_nat_closed(&ctx.tcp_nat, key);
-            return;
+    // Try up to 2 resolved A records for automatic fallback if the first IP refuses/fails
+    let mut connected: Option<(TcpStream, u16, Ipv4Addr)> = None;
+    let mut last_err = "connect_err";
+    for &cand_ip in target_ips.iter().take(2) {
+        let target = SocketAddr::V4(SocketAddrV4::new(cand_ip, entry.orig_dst_port));
+        match connect_via_physical_nic(target, &ctx, &mut shutdown).await {
+            Ok((s, bp)) => {
+                connected = Some((s, bp, cand_ip));
+                break;
+            }
+            Err(e) => {
+                last_err = e;
+                if matches!(
+                    e,
+                    "stopped" | "bind_err" | "socket_err" | "wfp_blocked" | "addr_not_avail"
+                ) {
+                    break;
+                }
+            }
         }
-    };
-
-    if let Err(e) = bind_socket_to_interface(&sock, &ctx.physical_adapter) {
-        tracing::warn!("bind outbound socket failed: {e}");
-        ctx.stats.close_conn(entry.conn_id, "bind_err");
-        mark_nat_closed(&ctx.tcp_nat, key);
-        return;
     }
 
-    let bound_port = match sock.local_addr().ok().and_then(|a| a.as_socket_ipv4()) {
-        Some(a) => a.port(),
-        None => {
-            ctx.stats.close_conn(entry.conn_id, "addr_err");
-            mark_nat_closed(&ctx.tcp_nat, key);
-            return;
-        }
-    };
-
-    if let Err(e) = sock.set_nonblocking(true) {
-        tracing::warn!("set_nonblocking failed: {e}");
-        ctx.stats.close_conn(entry.conn_id, "nonblock_err");
-        mark_nat_closed(&ctx.tcp_nat, key);
+    let Some((mut remote_stream, bound_port, chosen_ip)) = connected else {
+        ctx.stats.close_conn(entry.conn_id, last_err);
+        mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
+        abort_client_with_rst(client_stream);
         return;
+    };
+
+    if let Some(hostname) = resolved_hostname {
+        ctx.stats
+            .update_remote_ip(entry.conn_id, format!("{hostname} ({chosen_ip})"));
     }
-
-    ctx.relay_outbound_tcp_ports.insert(bound_port);
-    let tokio_sock = unsafe { TcpSocket::from_raw_socket(sock.into_raw_socket()) };
-
-    let connect_res = tokio::select! {
-        _ = shutdown.changed() => {
-            ctx.relay_outbound_tcp_ports.remove(&bound_port);
-            ctx.stats.close_conn(entry.conn_id, "stopped");
-            mark_nat_closed(&ctx.tcp_nat, key);
-            return;
-        }
-        r = tokio::time::timeout(Duration::from_secs(15), tokio_sock.connect(target)) => r,
-    };
-
-    let mut remote_stream = match connect_res {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            tracing::debug!("outbound TCP connect {target} failed: {e}");
-            ctx.relay_outbound_tcp_ports.remove(&bound_port);
-            ctx.stats.close_conn(entry.conn_id, "connect_err");
-            mark_nat_closed(&ctx.tcp_nat, key);
-            return;
-        }
-        Err(_) => {
-            tracing::debug!("outbound TCP connect {target} timed out");
-            ctx.relay_outbound_tcp_ports.remove(&bound_port);
-            ctx.stats.close_conn(entry.conn_id, "connect_timeout");
-            mark_nat_closed(&ctx.tcp_nat, key);
-            return;
-        }
-    };
 
     let _ = remote_stream.set_nodelay(true);
 
@@ -334,7 +487,7 @@ async fn handle_tcp_client(
         if remote_stream.write_all(&first_chunk).await.is_err() {
             ctx.relay_outbound_tcp_ports.remove(&bound_port);
             ctx.stats.close_conn(entry.conn_id, "write_err");
-            mark_nat_closed(&ctx.tcp_nat, key);
+            mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
             return;
         }
         ctx.stats
@@ -348,10 +501,6 @@ async fn handle_tcp_client(
     let stats_rx = Arc::clone(&ctx.stats);
     let timeout = ctx.idle_tcp_timeout;
 
-    // Proper TCP bidirectional half-close:
-    // When one direction finishes (EOF), we shut down its write side and allow the opposite
-    // direction up to HALF_CLOSE_DRAIN_TIMEOUT to finish delivering any remaining response data
-    // (critical for HTTP/1.0 and Connection: close), while preventing CLOSE_WAIT leaks.
     let (half_done_tx, half_done_rx) = watch::channel(false);
 
     let c2r = pump_half(
@@ -389,14 +538,12 @@ async fn handle_tcp_client(
         }
     };
 
-    // Drop streams before removing bound_port so kernel FIN/RST exits cleanly
     drop(remote_stream);
     drop(client_stream);
 
     ctx.stats.close_conn(entry.conn_id, status);
-    mark_nat_closed(&ctx.tcp_nat, key);
+    mark_nat_closed(&ctx.tcp_nat, key, entry.conn_id);
 
-    // Brief grace delay before removing bound_port to cover trailing TCP ACK/FIN
     let ports_c = Arc::clone(&ctx.relay_outbound_tcp_ports);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -413,16 +560,19 @@ async fn pump_half<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(
     is_tx: bool,
     idle_timeout: Duration,
     half_done_tx: watch::Sender<bool>,
-    half_done_rx: watch::Receiver<bool>,
+    mut half_done_rx: watch::Receiver<bool>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), &'static str> {
     let mut buf = vec![0u8; 32 * 1024];
+    let mut half_closed = *half_done_rx.borrow();
+    let sleep = tokio::time::sleep(if half_closed {
+        idle_timeout.min(HALF_CLOSE_DRAIN_TIMEOUT)
+    } else {
+        idle_timeout
+    });
+    tokio::pin!(sleep);
+
     let res = loop {
-        let effective_timeout = if *half_done_rx.borrow() {
-            idle_timeout.min(HALF_CLOSE_DRAIN_TIMEOUT)
-        } else {
-            idle_timeout
-        };
         let n = tokio::select! {
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
@@ -430,12 +580,30 @@ async fn pump_half<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(
                 }
                 continue;
             }
-            r = tokio::time::timeout(effective_timeout, reader.read(&mut buf)) => {
+            _ = half_done_rx.changed(), if !half_closed => {
+                if *half_done_rx.borrow() {
+                    half_closed = true;
+                    let drain = idle_timeout.min(HALF_CLOSE_DRAIN_TIMEOUT);
+                    sleep.as_mut().reset(tokio::time::Instant::now() + drain);
+                }
+                continue;
+            }
+            _ = &mut sleep => {
+                break Err("timeout");
+            }
+            r = reader.read(&mut buf) => {
                 match r {
-                    Ok(Ok(0)) => break Ok(()),
-                    Ok(Ok(n)) => n,
-                    Ok(Err(_)) => break Err("io"),
-                    Err(_) => break Err("timeout"),
+                    Ok(0) => break Ok(()),
+                    Ok(n) => {
+                        let next = if half_closed {
+                            idle_timeout.min(HALF_CLOSE_DRAIN_TIMEOUT)
+                        } else {
+                            idle_timeout
+                        };
+                        sleep.as_mut().reset(tokio::time::Instant::now() + next);
+                        n
+                    }
+                    Err(_) => break Err("io"),
                 }
             }
         };
@@ -453,19 +621,25 @@ async fn pump_half<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(
     res
 }
 
-fn mark_nat_closed(nat: &DashMap<TcpNatKey, TcpNatEntry>, key: TcpNatKey) {
+fn mark_nat_closed(nat: &DashMap<TcpNatKey, TcpNatEntry>, key: TcpNatKey, conn_id: u64) {
     if let Some(mut entry) = nat.get_mut(&key) {
-        entry.closed_at = Some(Instant::now());
+        if entry.conn_id == conn_id {
+            entry.closed_at = Some(Instant::now());
+        }
     }
 }
 
+/// Endpoint-Independent Mapping (Full-Cone friendly) UDP relay.
+/// One unconnected `UdpSocket` per local `(client_ip, client_port)` handles unlimited remote peers,
+/// enabling STUN / P2P hole-punching (RustDesk, ToDesk, games, WeChat voice) and high-peer BT clients.
 pub async fn run_udp_relay(
     injector: Arc<WinDivert<NetworkLayer>>,
     mut rx: mpsc::Receiver<UdpOutboundPacket>,
     ctx: RelayContext,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), String> {
-    let sessions: Arc<DashMap<UdpSessionKey, mpsc::Sender<Vec<u8>>>> = Arc::new(DashMap::new());
+    let endpoints: Arc<DashMap<UdpEndpointKey, mpsc::Sender<UdpDatagramOut>>> =
+        Arc::new(DashMap::new());
 
     loop {
         let pkt = tokio::select! {
@@ -483,27 +657,30 @@ pub async fn run_udp_relay(
             }
         };
 
-        let key = UdpSessionKey {
+        let key = UdpEndpointKey {
             client_ip: pkt.client_ip,
             client_port: pkt.client_port,
-            dst_ip: pkt.dst_ip,
-            dst_port: pkt.dst_port,
         };
 
-        let mut payload = pkt.payload;
-        if let Some(tx) = sessions.get(&key) {
-            match tx.try_send(payload) {
+        let mut out_msg = UdpDatagramOut {
+            dst_ip: pkt.dst_ip,
+            dst_port: pkt.dst_port,
+            payload: pkt.payload,
+        };
+
+        if let Some(tx) = endpoints.get(&key) {
+            match tx.try_send(out_msg) {
                 Ok(()) => continue,
                 Err(mpsc::error::TrySendError::Full(_)) => continue,
                 Err(mpsc::error::TrySendError::Closed(returned)) => {
-                    payload = returned;
+                    out_msg = returned;
                     drop(tx);
-                    sessions.remove(&key);
+                    endpoints.remove(&key);
                 }
             }
         }
 
-        if sessions.len() >= MAX_UDP_SESSIONS {
+        if endpoints.len() >= MAX_UDP_ENDPOINTS {
             continue;
         }
 
@@ -518,6 +695,8 @@ pub async fn run_udp_relay(
             tracing::debug!("bind outbound UDP socket failed: {e}");
             continue;
         }
+        disable_udp_connreset(&sock);
+
         let Some(bound_port) = sock
             .local_addr()
             .ok()
@@ -537,20 +716,16 @@ pub async fn run_udp_relay(
             continue;
         };
 
-        let remote = SocketAddr::V4(SocketAddrV4::new(pkt.dst_ip, pkt.dst_port));
-        if udp_sock.connect(remote).await.is_err() {
-            ctx.relay_outbound_udp_ports.remove(&bound_port);
-            continue;
-        }
-
+        let first_dst_ip = out_msg.dst_ip;
+        let first_dst_port = out_msg.dst_port;
         let conn_id = ctx.stats.open_conn(
             pkt.pid,
             pkt.process.clone(),
             "UDP",
             pkt.client_ip,
             pkt.client_port,
-            pkt.dst_ip,
-            pkt.dst_port,
+            first_dst_ip,
+            first_dst_port,
             "bypass_tun",
             Some(&pkt.rule_name),
         );
@@ -558,11 +733,11 @@ pub async fn run_udp_relay(
             .total_bypassed_udp
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-        let (sess_tx, mut sess_rx) = mpsc::channel::<Vec<u8>>(128);
-        let _ = sess_tx.try_send(payload);
-        sessions.insert(key, sess_tx);
+        let (sess_tx, mut sess_rx) = mpsc::channel::<UdpDatagramOut>(256);
+        let _ = sess_tx.try_send(out_msg);
+        endpoints.insert(key, sess_tx);
 
-        let sessions_c = Arc::clone(&sessions);
+        let endpoints_c = Arc::clone(&endpoints);
         let ctx_c = ctx.clone();
         let inj_c = Arc::clone(&injector);
         let mut sess_shutdown = shutdown.clone();
@@ -574,6 +749,10 @@ pub async fn run_udp_relay(
             let idle = ctx_c.idle_udp_timeout;
             let sleep = tokio::time::sleep(idle);
             tokio::pin!(sleep);
+
+            let mut seen_peers: HashSet<SocketAddrV4> = HashSet::new();
+            seen_peers.insert(SocketAddrV4::new(first_dst_ip, first_dst_port));
+            let mut last_display_peers = 1usize;
 
             let mut end_status = "idle_timeout";
             loop {
@@ -589,10 +768,38 @@ pub async fn run_udp_relay(
                     }
                     maybe_out = sess_rx.recv() => {
                         match maybe_out {
-                            Some(data) => {
+                            Some(msg) => {
                                 sleep.as_mut().reset(tokio::time::Instant::now() + idle);
-                                if let Ok(n) = udp_sock.send(&data).await {
-                                    ctx_c.stats.add_bytes(conn_id, n as u64, 0);
+                                let remote_v4 = SocketAddrV4::new(msg.dst_ip, msg.dst_port);
+                                if seen_peers.len() < 256 && seen_peers.insert(remote_v4) {
+                                    let cnt = seen_peers.len();
+                                    if cnt != last_display_peers && (cnt == 2 || cnt % 5 == 0) {
+                                        last_display_peers = cnt;
+                                        ctx_c.stats.update_remote_ip(
+                                            conn_id,
+                                            format!("{first_dst_ip} (+{} peers)", cnt - 1),
+                                        );
+                                    }
+                                }
+                                let target = SocketAddr::V4(remote_v4);
+                                match udp_sock.send_to(&msg.payload, target).await {
+                                    Ok(n) => {
+                                        ctx_c.stats.add_bytes(conn_id, n as u64, 0);
+                                    }
+                                    Err(e) => {
+                                        if e.raw_os_error() == Some(10013) {
+                                            ctx_c.notify_wfp_egress_block("UDP", target);
+                                            end_status = "wfp_blocked";
+                                            break;
+                                        }
+                                        let n = ctx_c.connect_err_logged.fetch_add(1, Ordering::Relaxed) + 1;
+                                        if n <= 5 || n % 50 == 0 {
+                                            (ctx_c.log_sink)(format!(
+                                                "WARN: 物理网卡 UDP 直连发送至 {target} 失败 (os={:?}): {e}",
+                                                e.raw_os_error()
+                                            ));
+                                        }
+                                    }
                                 }
                             }
                             None => {
@@ -601,14 +808,14 @@ pub async fn run_udp_relay(
                             }
                         }
                     }
-                    res = udp_sock.recv(&mut recv_buf) => {
+                    res = udp_sock.recv_from(&mut recv_buf) => {
                         match res {
-                            Ok(n) if n > 0 => {
+                            Ok((n, SocketAddr::V4(peer_v4))) if n > 0 => {
                                 sleep.as_mut().reset(tokio::time::Instant::now() + idle);
                                 ctx_c.stats.add_bytes(conn_id, 0, n as u64);
                                 if let Some(raw) = build_ipv4_udp_packet(
-                                    key.dst_ip,
-                                    key.dst_port,
+                                    *peer_v4.ip(),
+                                    peer_v4.port(),
                                     key.client_ip,
                                     key.client_port,
                                     &recv_buf[..n],
@@ -622,7 +829,12 @@ pub async fn run_udp_relay(
                                     }
                                 }
                             }
-                            _ => {
+                            Ok(_) => {}
+                            Err(e) => {
+                                // Ignore transient ICMP unreachable (WSAECONNRESET 10054) on Full-Cone socket
+                                if e.raw_os_error() == Some(10054) {
+                                    continue;
+                                }
                                 end_status = "closed";
                                 break;
                             }
@@ -631,12 +843,13 @@ pub async fn run_udp_relay(
                 }
             }
 
-            sessions_c.remove(&key);
+            sess_rx.close();
+            endpoints_c.remove_if(&key, |_, tx| tx.is_closed());
             ctx_c.relay_outbound_udp_ports.remove(&bound_port);
             ctx_c.stats.close_conn(conn_id, end_status);
         });
     }
 
-    sessions.clear();
+    endpoints.clear();
     Ok(())
 }

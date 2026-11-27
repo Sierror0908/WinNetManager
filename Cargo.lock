@@ -2565,28 +2565,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tunbridge"
-version = "0.2.0"
-dependencies = [
- "clap",
- "dashmap",
- "serde",
- "serde_json",
- "socket2 0.5.10",
- "tao",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "tray-icon",
- "windivert",
- "windivert-sys",
- "windows 0.48.0",
- "windows-sys 0.59.0",
- "wry",
-]
-
-[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3245,6 +3223,28 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+
+[[package]]
+name = "winnet-manager"
+version = "0.4.0"
+dependencies = [
+ "clap",
+ "dashmap",
+ "serde",
+ "serde_json",
+ "socket2 0.5.10",
+ "tao",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "tray-icon",
+ "windivert",
+ "windivert-sys",
+ "windows 0.48.0",
+ "windows-sys 0.59.0",
+ "wry",
+]
 
 [[package]]
 name = "winnow"

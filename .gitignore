@@ -1,5 +1,6 @@
 # Build outputs
 /target/
+/dist/
 **/*.rs.bk
 
 # Runtime / temporary files
@@ -7,6 +8,7 @@
 *.log
 *.WebView2/
 EBWebView/
+network_snapshot.json
 
 # Editor / OS clutter
 .DS_Store

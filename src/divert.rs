@@ -1,8 +1,9 @@
 use crate::{
     config::{CompiledRules, RuleAction},
     packet::{
-        build_tcp_rst_for_outbound, ensure_ipv4_total_len, is_non_routable_or_lan,
-        parse_ipv4_packet, set_dst_ipv4_port, set_src_ipv4_port, PROTO_TCP, PROTO_UDP,
+        build_tcp_rst_for_outbound, build_tcp_rst_for_outbound_v6, ensure_ipv4_total_len,
+        is_non_routable_or_lan, parse_ipv4_packet, parse_ipv6_packet, set_dst_ipv4_port,
+        set_src_ipv4_port, PROTO_TCP, PROTO_UDP,
     },
     proc_map::ProcessMapper,
     relay::{RelayContext, TcpNatEntry, TcpNatKey, UdpOutboundPacket},
@@ -20,8 +21,9 @@ use windivert::prelude::*;
 use windivert_sys::{address::WINDIVERT_ADDRESS, ChecksumFlags};
 use windows::Win32::Foundation::HANDLE;
 
-const BATCH_MAX: usize = 32;
-const BATCH_BUF_BYTES: usize = 256 * 1024;
+// Single-packet recv avoids WinDivertRecvEx multi-packet LSO (ip.Length == 0) boundary ambiguity.
+const BATCH_MAX: usize = 1;
+const BATCH_BUF_BYTES: usize = 65536;
 const CONSECUTIVE_ERR_FAILSAFE: u64 = 120;
 
 pub type LogSink = Arc<dyn Fn(String) + Send + Sync>;
@@ -47,18 +49,38 @@ impl DiverterHandle {
     }
 }
 
+/// Translate raw WinDivert OS error codes into actionable Chinese diagnostics (including HVCI & Error 1072).
+pub fn translate_windivert_os_error(err: &std::io::Error) -> String {
+    match err.raw_os_error() {
+        Some(5) => "权限不足 (Error 5)：请以管理员身份运行 WinNet Manager".into(),
+        Some(2) | Some(3) => {
+            "找不到驱动文件 (Error 2/3)：请确认 WinDivert.dll 与 WinDivert64.sys 位于 WinNetManager.exe 同目录"
+                .into()
+        }
+        Some(577) | Some(1275) => {
+            "WinDivert 内核驱动被系统拦截 (Error 577/1275)：可能与 Windows 安全中心「内存完整性 (HVCI)」或杀毒软件/反作弊驱动冲突"
+                .into()
+        }
+        Some(1072) => {
+            "WinDivert 服务处于「待删除」状态 (Error 1072)：通常由其他工具强制删除驱动引起，重启电脑即可恢复"
+                .into()
+        }
+        _ => format!("WinDivert 驱动打开失败: {err}"),
+    }
+}
+
 /// Build the WinDivert NETWORK-layer kernel filter.
 ///
-/// When `tun_if_indices` is `Some(indices)` (safe TUN-only mode), outbound capture is strictly
-/// restricted to `ifIdx == ...` of TUN virtual adapters. Physical NIC traffic and proxy core
-/// upstream connections never enter WinDivert at all.
-/// When `allow_fake_ip_tcp` is `true`, TCP traffic to `198.18.0.0/15` is also allowed through
-/// the filter so `bypass_tun` processes can be resolved via SNI/Host direct DNS while all other
-/// processes hit O(1) pass-through.
+/// - When `tun_if_indices` is `Some(indices)` (safe TUN-only mode), IPv4 outbound capture is
+///   strictly restricted to `ifIdx == ...` of TUN virtual adapters.
+/// - When `allow_fake_ip_tcp` is `true`, TCP traffic to `198.18.0.0/15` is allowed through for SNI/Host bypass.
+/// - When `block_bypassed_ipv6` is `true`, outbound global IPv6 TCP SYN & UDP are inspected so
+///   `bypass_tun` processes immediately fall back to IPv4 bypass while all other apps pass untouched.
 pub fn build_kernel_filter(
     relay_tcp_port: u16,
     tun_if_indices: Option<&[u32]>,
     allow_fake_ip_tcp: bool,
+    block_bypassed_ipv6: bool,
 ) -> String {
     let iface_clause = match tun_if_indices {
         Some(list) if !list.is_empty() => {
@@ -69,10 +91,18 @@ pub fn build_kernel_filter(
     };
 
     let fake_ip_clause = if allow_fake_ip_tcp {
-        // Allow TCP to 198.18.0.0/15 for SNI/Host direct bypass; still exclude UDP Fake-IP
         "and (tcp or ip.DstAddr < 198.18.0.0 or ip.DstAddr > 198.19.255.255)"
     } else {
         "and (ip.DstAddr < 198.18.0.0 or ip.DstAddr > 198.19.255.255)"
+    };
+
+    let ipv6_clause = if block_bypassed_ipv6 {
+        format!(
+            " or (outbound and !impostor and !loopback and ipv6 and ((tcp and tcp.Syn and !tcp.Ack) or udp){iface_clause} \
+              and ipv6.DstAddr >= 2000:: and ipv6.DstAddr <= 3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff)"
+        )
+    } else {
+        String::new()
     };
 
     format!(
@@ -86,7 +116,7 @@ pub fn build_kernel_filter(
           and (ip.DstAddr < 192.168.0.0 or ip.DstAddr > 192.168.255.255) \
           {fake_ip_clause} \
           and ip.DstAddr < 224.0.0.0) \
-         or (loopback and !impostor and ip and tcp and tcp.SrcPort == {relay_tcp_port})"
+         or (loopback and !impostor and ip and tcp and tcp.SrcPort == {relay_tcp_port}){ipv6_clause}"
     )
 }
 
@@ -95,6 +125,7 @@ pub fn start_network_diverter(
     relay_tcp_port: u16,
     tun_if_indices: Option<Vec<u32>>,
     allow_fake_ip_tcp: bool,
+    block_bypassed_ipv6: bool,
     ctx: RelayContext,
     proc_map: Arc<ProcessMapper>,
     rules: Arc<RwLock<CompiledRules>>,
@@ -102,7 +133,12 @@ pub fn start_network_diverter(
     log_sink: LogSink,
     failsafe_triggered: Arc<AtomicBool>,
 ) -> Result<DiverterHandle, String> {
-    let filter_str = build_kernel_filter(relay_tcp_port, tun_if_indices.as_deref(), allow_fake_ip_tcp);
+    let filter_str = build_kernel_filter(
+        relay_tcp_port,
+        tun_if_indices.as_deref(),
+        allow_fake_ip_tcp,
+        block_bypassed_ipv6,
+    );
     let c_filter = CString::new(filter_str.clone()).map_err(|e| e.to_string())?;
 
     let raw_h = unsafe {
@@ -114,10 +150,7 @@ pub fn start_network_diverter(
         )
     };
     if raw_h.is_invalid() {
-        return Err(format!(
-            "WinDivert::network 打开失败 (请使用管理员权限运行): {}",
-            std::io::Error::last_os_error()
-        ));
+        return Err(translate_windivert_os_error(&std::io::Error::last_os_error()));
     }
 
     unsafe {
@@ -184,7 +217,7 @@ pub fn start_network_diverter(
                     if offset >= total_bytes {
                         break;
                     }
-                    let pkt_len = if pkt_count == 1 {
+                    let pkt_len = if i + 1 == pkt_count {
                         total_bytes - offset
                     } else {
                         packet_len_in_batch(&buf[offset..total_bytes])
@@ -219,6 +252,7 @@ pub fn start_network_diverter(
                         &mut addr,
                         relay_tcp_port,
                         allow_fake_ip_tcp,
+                        block_bypassed_ipv6,
                         self_pid,
                         &ctx,
                         &proc_map,
@@ -266,8 +300,9 @@ fn packet_len_in_batch(slice: &[u8]) -> usize {
         if len >= 20 && len <= slice.len() {
             len
         } else {
-            // LSO packet (ip.Length == 0) cannot share a batch cleanly; treat remainder as single packet
-            slice.len()
+            // LSO packet (ip.Length == 0) cannot be split safely inside a multi-packet batch;
+            // return 0 so caller uses the passthrough safety fallback without concatenating peers.
+            0
         }
     } else if version == 6 && slice.len() >= 40 {
         let payload_len = u16::from_be_bytes([slice[4], slice[5]]) as usize;
@@ -289,6 +324,7 @@ fn process_single_packet(
     addr: &mut WINDIVERT_ADDRESS,
     relay_tcp_port: u16,
     allow_fake_ip_tcp: bool,
+    block_bypassed_ipv6: bool,
     self_pid: u32,
     ctx: &RelayContext,
     proc_map: &ProcessMapper,
@@ -298,6 +334,68 @@ fn process_single_packet(
     consecutive_send_errs: &mut u64,
     log_sink: &LogSink,
 ) {
+    // Handle IPv6 fallback-to-IPv4 for bypassed processes when enabled
+    if block_bypassed_ipv6 && !pkt_slice.is_empty() && (pkt_slice[0] >> 4) == 6 {
+        if let Some(p6) = parse_ipv6_packet(pkt_slice) {
+            let pid_opt = if p6.proto == PROTO_TCP {
+                proc_map.lookup_tcp_pid(std::net::Ipv4Addr::UNSPECIFIED, p6.src_port)
+            } else {
+                proc_map.lookup_udp_pid(std::net::Ipv4Addr::UNSPECIFIED, p6.src_port)
+            };
+            if let Some(pid) = pid_opt {
+                if pid != self_pid {
+                    let (proc_name, proc_path_lower) = proc_map.get_process_info_fast(pid);
+                    let action = rules.read().ok().and_then(|r| {
+                        r.match_ipv6_packet_lower(
+                            &proc_name,
+                            &proc_path_lower,
+                            p6.proto,
+                            p6.dst_port,
+                        )
+                    });
+                    if matches!(action, Some(RuleAction::BypassTun) | Some(RuleAction::Block)) {
+                        ctx.stats
+                            .ipv6_fallback_blocked
+                            .fetch_add(1, Ordering::Relaxed);
+                        if p6.is_tcp_syn_only() {
+                            if let Some(mut rst_raw) = build_tcp_rst_for_outbound_v6(pkt_slice, &p6) {
+                                let mut rst_addr = *addr;
+                                rst_addr.set_outbound(false);
+                                rst_addr.set_loopback(false);
+                                rst_addr.set_impostor(false);
+                                let _ = calc_checksums(&mut rst_raw, &mut rst_addr);
+                                raw_send(
+                                    handle,
+                                    &rst_raw,
+                                    &rst_addr,
+                                    ctx,
+                                    send_err_count,
+                                    consecutive_send_errs,
+                                    log_sink,
+                                );
+                            }
+                        }
+                        // Drop outbound IPv6 packet so app immediately falls back to IPv4 bypass
+                        return;
+                    }
+                }
+            }
+        }
+        let v6_proto = if pkt_slice.len() >= 7 { pkt_slice[6] } else { 0 };
+        reinject_passthrough(
+            handle,
+            pkt_slice,
+            addr,
+            false,
+            v6_proto,
+            ctx,
+            send_err_count,
+            consecutive_send_errs,
+            log_sink,
+        );
+        return;
+    }
+
     let Some(parsed) = parse_ipv4_packet(pkt_slice) else {
         reinject_passthrough(
             handle,
@@ -460,23 +558,9 @@ fn process_single_packet(
             return;
         }
 
-        // Fast pass cache check (for non-targeted processes)
-        if let Some(ts) = proc_map.pass_port_cache.get(&(PROTO_TCP, parsed.src_port)) {
-            if ts.elapsed() < Duration::from_secs(30) {
-                reinject_passthrough(
-                    handle,
-                    pkt_slice,
-                    addr,
-                    parsed.is_lso,
-                    PROTO_TCP,
-                    ctx,
-                    send_err_count,
-                    consecutive_send_errs,
-                    log_sink,
-                );
-                return;
-            }
-        }
+        // Note: Do NOT use pass_port_cache for TCP SYN packets.
+        // TCP SYN only happens once per connection, so caching ephemeral src_port for 30s
+        // gives near-zero benefit while risking misclassification on rapid port reuse.
 
         let Some(pid) = proc_map.lookup_tcp_pid(parsed.src_ip, parsed.src_port) else {
             reinject_passthrough(
@@ -508,32 +592,26 @@ fn process_single_packet(
             return;
         }
 
-        let (proc_name, proc_path) = proc_map.get_process_info(pid);
-        let (action, rule_name, can_cache_pass) = match rules.read() {
+        let (proc_name, proc_path_lower) = proc_map.get_process_info_fast(pid);
+        let (action, rule_name) = match rules.read() {
             Ok(r) => {
-                let has_special = r.has_non_pass_rule_for_process(&proc_name, &proc_path);
-                let (a, rn) = r.match_packet(
+                let (a, rn) = r.match_packet_lower(
                     &proc_name,
-                    &proc_path,
+                    &proc_path_lower,
                     PROTO_TCP,
                     parsed.dst_ip,
                     parsed.dst_port,
                 );
-                (a, rn.map(|s| s.to_string()), !has_special)
+                (a, rn.map(|s| s.to_string()))
             }
-            Err(_) => (RuleAction::Pass, None, false),
+            Err(_) => (RuleAction::Pass, None),
         };
-
-        if can_cache_pass {
-            proc_map
-                .pass_port_cache
-                .insert((PROTO_TCP, parsed.src_port), Instant::now());
-        }
 
         match action {
             RuleAction::Pass => {
                 if rule_name.is_some() {
                     ctx.stats.total_passed.fetch_add(1, Ordering::Relaxed);
+                    ctx.stats.record_rule_hit(rule_name.as_deref());
                 }
                 reinject_passthrough(
                     handle,
@@ -549,6 +627,7 @@ fn process_single_packet(
             }
             RuleAction::Block => {
                 ctx.stats.total_blocked.fetch_add(1, Ordering::Relaxed);
+                ctx.stats.record_rule_hit(rule_name.as_deref());
                 ctx.stats.record_event_only(
                     pid,
                     proc_name,
@@ -579,6 +658,7 @@ fn process_single_packet(
                 }
             }
             RuleAction::BypassTun => {
+                ctx.stats.record_rule_hit(rule_name.as_deref());
                 let conn_id = ctx.stats.open_conn(
                     pid,
                     proc_name,
@@ -636,9 +716,10 @@ fn process_single_packet(
             }
         }
     } else if parsed.proto == PROTO_UDP {
-        // Ultra-fast pass cache for non-targeted processes (DNS, QUIC, proxy core)
+        // Short-TTL fast pass cache (5s) for non-targeted processes (DNS, QUIC, proxy core)
+        // while keeping the UDP ephemeral port-reuse misclassification window tiny.
         if let Some(ts) = proc_map.pass_port_cache.get(&(PROTO_UDP, parsed.src_port)) {
-            if ts.elapsed() < Duration::from_secs(30) {
+            if ts.elapsed() < Duration::from_secs(5) {
                 reinject_passthrough(
                     handle,
                     pkt_slice,
@@ -683,13 +764,13 @@ fn process_single_packet(
             return;
         }
 
-        let (proc_name, proc_path) = proc_map.get_process_info(pid);
+        let (proc_name, proc_path_lower) = proc_map.get_process_info_fast(pid);
         let (action, rule_name, can_cache_pass) = match rules.read() {
             Ok(r) => {
-                let has_special = r.has_non_pass_rule_for_process(&proc_name, &proc_path);
-                let (a, rn) = r.match_packet(
+                let has_special = r.has_non_pass_rule_lower(&proc_name, &proc_path_lower);
+                let (a, rn) = r.match_packet_lower(
                     &proc_name,
-                    &proc_path,
+                    &proc_path_lower,
                     PROTO_UDP,
                     parsed.dst_ip,
                     parsed.dst_port,
@@ -721,6 +802,7 @@ fn process_single_packet(
             }
             RuleAction::Block => {
                 ctx.stats.total_blocked.fetch_add(1, Ordering::Relaxed);
+                ctx.stats.record_rule_hit(rule_name.as_deref());
                 ctx.stats.record_event_only(
                     pid,
                     proc_name,
@@ -735,6 +817,7 @@ fn process_single_packet(
                 );
             }
             RuleAction::BypassTun => {
+                ctx.stats.record_rule_hit(rule_name.as_deref());
                 let (if_idx, sub_if_idx) = unsafe {
                     (
                         addr.union_field.Network.interface_id,
@@ -803,7 +886,7 @@ fn reinject_passthrough(
     log_sink: &LogSink,
 ) {
     let needs_checksum = !is_lso
-        && (!addr.ipchecksum()
+        && ((!addr.ipv6() && !addr.ipchecksum())
             || (proto == PROTO_TCP && !addr.tcpchecksum())
             || (proto == PROTO_UDP && !addr.udpchecksum()));
     if needs_checksum && calc_checksums(pkt, addr) {
@@ -909,14 +992,15 @@ mod tests {
 
     #[test]
     fn kernel_filters_compile_cleanly() {
-        assert_filter_compiles(&build_kernel_filter(34120, None, false));
-        assert_filter_compiles(&build_kernel_filter(34120, Some(&[42]), false));
-        assert_filter_compiles(&build_kernel_filter(34120, Some(&[12, 42]), true));
+        assert_filter_compiles(&build_kernel_filter(34120, None, false, false));
+        assert_filter_compiles(&build_kernel_filter(34120, Some(&[42]), false, false));
+        assert_filter_compiles(&build_kernel_filter(34120, Some(&[12, 42]), true, true));
+        assert_filter_compiles(&build_kernel_filter(34120, None, true, true));
     }
 
     #[test]
     fn tun_scoped_filter_protects_physical_nic_and_excludes_special_ips() {
-        let filter = build_kernel_filter(34120, Some(&[42]), false);
+        let filter = build_kernel_filter(34120, Some(&[42]), false, false);
 
         let public_pkt = build_ipv4_udp_packet(
             Ipv4Addr::new(198, 18, 0, 1),
