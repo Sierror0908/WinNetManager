@@ -11,9 +11,15 @@ fn main() {
         .join("WinDivert-2.2.2-A")
         .join("x64");
 
-    // OUT_DIR is typically target/<profile>/build/<pkg>-<hash>/out
+    // Locate target/<profile> across both legacy (target/<profile>/build/<pkg>-<hash>/out)
+    // and newer Cargo build-dir layouts (target/<profile>/build/<pkg>/<hash>/out).
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    if let Some(target_profile_dir) = out_dir.ancestors().nth(3) {
+    let target_profile_dir = out_dir
+        .ancestors()
+        .find(|p| p.file_name().and_then(|n| n.to_str()) == Some("build"))
+        .and_then(|build_dir| build_dir.parent())
+        .or_else(|| out_dir.ancestors().nth(3));
+    if let Some(target_profile_dir) = target_profile_dir {
         for file in ["WinDivert.dll", "WinDivert64.sys"] {
             let src = divert_dir.join(file);
             let dst = target_profile_dir.join(file);

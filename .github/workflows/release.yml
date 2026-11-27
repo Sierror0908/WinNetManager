@@ -43,10 +43,11 @@ jobs:
           $stage = "dist/WinNetManager-$tag-win64"
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
           Copy-Item "target/release/WinNetManager.exe" "$stage/" -Force
-          Copy-Item "target/release/WinDivert.dll" "$stage/" -Force
-          Copy-Item "target/release/WinDivert64.sys" "$stage/" -Force
+          Copy-Item "vendor/WinDivert-2.2.2-A/x64/WinDivert.dll" "$stage/" -Force
+          Copy-Item "vendor/WinDivert-2.2.2-A/x64/WinDivert64.sys" "$stage/" -Force
           Copy-Item "README.md" "$stage/" -Force
           Copy-Item "LICENSE" "$stage/" -Force
+          Copy-Item "THIRD_PARTY_NOTICES.md" "$stage/" -Force
           $zipPath = "dist/WinNetManager-$tag-win64.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
           $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
